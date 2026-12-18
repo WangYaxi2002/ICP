@@ -1,0 +1,33 @@
+{
+  "name": "icp-mobile",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "npm run check && npm run build:ledger && npm run build:weight",
+    "check": "vue-tsc --noEmit",
+    "build:ledger": "node scripts/uni.mjs ledger build",
+    "build:weight": "node scripts/uni.mjs weight build",
+    "dev:ledger": "node scripts/uni.mjs ledger dev",
+    "dev:weight": "node scripts/uni.mjs weight dev",
+    "android": "npm run build && node scripts/package.mjs",
+    "android:ledger": "npm run build:ledger && node scripts/package.mjs ledger",
+    "android:weight": "npm run build:weight && node scripts/package.mjs weight"
+  },
+  "dependencies": {
+    "@dcloudio/uni-app": "3.0.0-5030920261208003",
+    "@dcloudio/uni-components": "3.0.0-5030920261208003",
+    "@dcloudio/uni-h5": "3.0.0-5030920261208003",
+    "lucide-vue-next": "0.468.0",
+    "vue": "3.4.21",
+    "vue-i18n": "9.14.5"
+  },
+  "devDependencies": {
+    "@dcloudio/types": "3.4.31",
+    "@dcloudio/uni-cli-shared": "3.0.0-5030920261208003",
+    "@dcloudio/vite-plugin-uni": "3.0.0-5030920261208003",
+    "@vue/compiler-sfc": "3.4.21",
+    "typescript": "5.8.3",
+    "vite": "5.2.8",
+    "vue-tsc": "2.2.12"
+  }
+}

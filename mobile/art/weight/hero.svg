@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="340" height="200" viewBox="0 0 340 200">
+  <defs>
+    <linearGradient id="face" x2=".8" y2="1">
+      <stop stop-color="#edffef"/><stop offset=".49" stop-color="#c9eed7"/><stop offset="1" stop-color="#a6dac4"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".92" y2=".12">
+      <stop stop-color="#8ec1aa"/><stop offset=".44" stop-color="#65a591"/><stop offset="1" stop-color="#4b8c7e"/>
+    </linearGradient>
+    <linearGradient id="dial" x2=".8" y2="1">
+      <stop stop-color="#4b8374"/><stop offset="1" stop-color="#1b514a"/>
+    </linearGradient>
+    <linearGradient id="chart" x2=".9" y2="1">
+      <stop stop-color="white"/><stop offset="1" stop-color="#e2f4e9"/>
+    </linearGradient>
+    <linearGradient id="area" x2="0" y2="1">
+      <stop stop-color="#75c7ad" stop-opacity=".6"/><stop offset="1" stop-color="#a1ddc6" stop-opacity=".12"/>
+    </linearGradient>
+    <linearGradient id="leaf" x2=".7" y2=".85">
+      <stop stop-color="#c9e8ad"/><stop offset="1" stop-color="#78af86"/>
+    </linearGradient>
+    <filter id="soft" x="-45%" y="-90%" width="190%" height="300%"><feGaussianBlur stdDeviation="4.5"/></filter>
+  </defs>
+  <g fill="#548174" filter="url(#soft)">
+    <ellipse cx="155" cy="141" rx="84" ry="11" transform="rotate(-8 155 141)" opacity=".18"/>
+    <ellipse cx="236" cy="145" rx="27" ry="5" opacity=".12"/>
+  </g>
+  <!-- A glass chart sits behind the ceramic scale. -->
+  <g transform="matrix(.94 -.19 .05 1 163 47)">
+    <rect x="2.5" y="2" width="82" height="56" rx="7" fill="#b8d7cb" stroke="#b3d0c4"/>
+    <rect width="82" height="56" rx="7" fill="url(#chart)" stroke="#a9c8ba" stroke-width="1.15"/>
+    <path d="M10 13h18" stroke="#90ad9e" stroke-width="2.3" stroke-linecap="round"/>
+    <path d="M10 26h61M10 36h61M10 46h61" fill="none" stroke="#d7e5da" stroke-width=".9"/>
+    <path d="M11 26q6-3 12 .6l8 5.1q4 2.5 9-.1l6-3.6q4-2 8 2.7l6.4 7q4.5 5.5 12 1v8.2H11Z" fill="url(#area)"/>
+    <path d="M11 26q6-3 12 .6l8 5.1q4 2.5 9-.1l6-3.6q4-2 8 2.7l6.4 7q4.5 5.5 12 1" fill="none" stroke="#548c73" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="72.4" cy="38.7" r="2.8" fill="#f2c37b" stroke="#fff9e8" stroke-width="1.1"/>
+  </g>
+  <!-- The side wall gives the scale height above the ground. -->
+  <path d="m68 99 87-31q13.7-5.1 23 3.5l48.8 44.7q4.4 4.2 3.9 9.5l-.2 3q-.4 7.4-10.7 11.1l-85.6 30q-12.7 4.4-21.6-3.5l-47-41.9q-6.6-5.9-6-13 .5-8.2 7.4-12.4Z" fill="#497e71" stroke="#538677" stroke-width="1.1"/>
+  <path d="m66 96 90-31.4q13.3-4.7 23 3.6l48.1 44.6q4.4 4 4.1 8.8v4.5q-.8 7.3-11.3 10.8l-85 30q-13.4 4.5-22.8-3.9l-46.5-41.3q-6.7-5.7-6.4-12.7.1-9.3 6.8-13Z" fill="url(#edge)" stroke="#598b7c" stroke-width="1.05"/>
+  <path d="m69 92.7 87.1-30.2q13.5-4.8 23.1 3.9l47.4 43.4q10 9.3-4.5 15.6l-88.6 31.2q-12.3 4.3-21.1-3.6l-47-41.8q-13.2-11.9 3.6-18.5Z" fill="url(#face)" stroke="#8dbbab" stroke-width="1.35"/>
+  <path d="m71 95 86-29.7q12-4.1 19.5 2.2" fill="none" stroke="#f7fff0" stroke-width="1.6" stroke-linecap="round"/>
+  <!-- The dial and foot grips follow the same plane as the platform. -->
+  <g transform="matrix(1 -.345 .72 .66 87 94)">
+    <path d="M10 8q30-18.2 63 0l-9.2 19.6q-21.8-10.8-45.3-.1Z" fill="#94c5ae" stroke="#8cb8a2" stroke-width=".8"/>
+    <path d="M13.1 8.1q27.5-15.1 56.8.1l-8 15.5q-20.1-8.2-41.9-.1Z" fill="url(#dial)" stroke="#507b6b" stroke-width="1.25"/>
+    <g fill="none" stroke="#bddcc8" stroke-linecap="round" stroke-width="1.65">
+      <path d="m19.5 8.9 1.8 2.7m4.3-5.3 1.2 2.4m6.1-4.5.8 3.5M41 3.6v4m8.4-3.4-.7 3.5m7.9-1.5-1.2 2.5m7.8.1-1.7 2.6"/>
+    </g>
+    <path d="M38.5 19.4 54.7 8.2 43 21Z" fill="#f3ca84" stroke="#e7b66e" stroke-width=".7" stroke-linejoin="round"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M2 44v21m5.7-21v21m5.7-20v19m56.5-19v19m5.7-20v21m5.7-21v21" stroke="#e3f7e5" stroke-width="3.2"/>
+      <path d="M1.4 43v21m5.7-21v21m5.7-20v19m56.5-19v19m5.7-20v21m5.7-21v21" stroke="#91bca6" stroke-width="2"/>
+    </g>
+  </g>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M233 146q11.5-9.4 18.2-27.5 3.7-10.5 11-17.4" fill="none" stroke="#779b79" stroke-width="1.7"/>
+    <path d="M244.8 133.4q-13.3-2.1-15.9-17.5 15.5 1.3 15.9 17.5Z" fill="#bad7a9" stroke="#86ad89"/>
+    <path d="M251.2 118.5q-6.1-12.4 3.5-25.7 8.3 13.3-3.5 25.7Z" fill="url(#leaf)" stroke="#83a884"/>
+    <path d="M248.6 125q16.2 1.5 26.5-10.7-18.3-5.1-26.5 10.7Z" fill="url(#leaf)" stroke="#7eaa87"/>
+    <path d="m232.5 119.5 10.7 11.6m9.1-15.8 2.2-15.1m-2.5 23.1 17.8-7.5" fill="none" stroke="#82a584" stroke-width=".85"/>
+  </g>
+</svg>

@@ -1,0 +1,352 @@
+.match-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 210px);
+  align-items: start;
+  gap: clamp(10px, 2vw, 24px);
+  min-width: 0;
+}
+.board-plate,
+.play-details {
+  min-width: 0;
+  border: 1px solid #dce4e5;
+  border-radius: 16px;
+  background: #fff;
+  padding: clamp(12px, 2vw, 22px);
+}
+.board-head,
+.board-head b,
+.board-action,
+.play-details h3,
+.go-seat,
+.replay-bar label,
+.drawing-tools,
+.word-form button,
+.scoreboard li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.board-head {
+  justify-content: space-between;
+  margin-bottom: 14px;
+  color: #253e44;
+}
+.board-head span,
+.go-seat small,
+.scoreboard small,
+.prompt-strip small {
+  font-size: 0.78rem;
+  color: #556c75;
+}
+.goban {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  max-width: 610px;
+  margin: auto;
+  display: grid;
+  grid-template: repeat(15, 1fr) / repeat(15, 1fr);
+  border-radius: 8px;
+  background-color: #e7c58e;
+  box-shadow: inset 0 0 0 1px #b99560;
+}
+.goban:before {
+  content: '';
+  position: absolute;
+  inset: calc(100% / 30);
+  border-right: 1px solid #9e7846;
+  border-bottom: 1px solid #9e7846;
+  background-image:
+    linear-gradient(to right, #9e7846 1px, transparent 1px),
+    linear-gradient(to bottom, #9e7846 1px, transparent 1px);
+  background-size: calc(100% / 14) calc(100% / 14);
+  pointer-events: none;
+}
+.intersection {
+  display: grid;
+  place-items: center;
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-width: 0;
+  touch-action: manipulation;
+  border-radius: 50%;
+}
+.intersection:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.intersection.legal:hover:before {
+  content: '';
+  width: 42%;
+  aspect-ratio: 1;
+  border: 1px dashed #554b37;
+  border-radius: 50%;
+}
+.go-stone {
+  display: block;
+  position: relative;
+  width: 81%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 32% 25%, #596672, #19212a 64%, #0d141b);
+  box-shadow: 1px 2px 2px #49381865;
+}
+.go-stone.white {
+  background: radial-gradient(ellipse at 32% 25%, #fff, #f5f2e9 65%, #bcb6a7);
+}
+.go-stone.last:after {
+  content: '';
+  position: absolute;
+  inset: 37%;
+  border-radius: 50%;
+  background: #f1a443;
+}
+.go-stone.winning {
+  outline: 2px solid #00865d;
+  outline-offset: -2px;
+}
+.star-point {
+  width: 15%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #8d693b;
+}
+.play-details {
+  display: grid;
+  gap: 16px;
+}
+.play-details h3,
+.picker-block h3 {
+  font-size: 1rem;
+  margin: 0;
+  color: #27424a;
+}
+.go-seat .go-stone {
+  width: 23px;
+  flex: none;
+}
+.go-seat div,
+.prompt-strip,
+.scoreboard li div {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.match-status {
+  padding: 10px 12px;
+  margin: 0;
+  border-radius: 9px;
+  background: #eff5f3;
+  color: #284c47;
+  line-height: 1.55;
+}
+.match-status strong {
+  display: block;
+}
+.board-actions,
+.prompt-options,
+.replay-bar,
+.stepper,
+.swatches {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.board-action,
+.stepper button,
+.replay-bar select,
+.word-form button,
+.prompt-options button {
+  background: #fff;
+  color: #284348;
+  border: 1px solid #cbd8d8;
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-height: 36px;
+  justify-content: center;
+}
+.board-action:disabled,
+.word-form button:disabled,
+.stepper button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.board-action.danger {
+  color: #9e2933;
+}
+.replay-bar {
+  margin-top: 14px;
+  justify-content: space-between;
+  align-items: center;
+}
+.stepper {
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+.stepper input {
+  max-width: 100px;
+}
+.sketch-paper {
+  overflow: hidden;
+  aspect-ratio: 1000/650;
+  border: 1px solid #cad5d8;
+  border-radius: 10px;
+  background: white;
+}
+.sketch-paper svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.sketch-paper svg.drawable {
+  touch-action: none;
+  cursor: crosshair;
+}
+.prompt-strip {
+  padding: 10px 14px;
+  background: #eef4ff;
+  color: #284d85;
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+.drawing-tools {
+  flex-wrap: wrap;
+  padding-top: 12px;
+}
+.drawing-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+}
+.drawing-tools input {
+  width: 65px;
+}
+.swatches {
+  gap: 3px;
+}
+.swatches button {
+  width: 26px;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  padding: 4px;
+}
+.swatches button:after {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--paint);
+}
+.swatches [aria-pressed='true'] {
+  outline: 2px solid #57647a;
+  border-radius: 8px;
+}
+.picker-block {
+  display: grid;
+  gap: 12px;
+}
+.picker-block > .board-action {
+  justify-self: start;
+}
+.word-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.word-form input {
+  min-width: 100px;
+  flex: 1;
+  border: 1px solid #cbd8d8;
+  border-radius: 8px;
+  padding: 9px 12px;
+  background: #fff;
+  color: #1d3240;
+}
+.word-form button {
+  background: #244d57;
+  color: #fff;
+  border: 0;
+}
+.prompt-options button {
+  background: #eef6ef;
+  min-height: 42px;
+}
+.scoreboard,
+.guess-feed,
+.round-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scoreboard li {
+  padding: 8px 0;
+  border-bottom: 1px solid #edf1f3;
+}
+.scoreboard li > span {
+  font-size: 0.8rem;
+  color: #657a82;
+}
+.scoreboard strong {
+  margin-left: auto;
+}
+.scoreboard small {
+  font-size: 0.72rem;
+}
+.guess-feed {
+  max-height: 190px;
+  overflow: auto;
+}
+.guess-feed li,
+.round-history li {
+  font-size: 0.84rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.play-details summary {
+  cursor: pointer;
+}
+@media (max-width: 1100px) {
+  .match-workbench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .play-details {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    align-items: start;
+  }
+  .play-details h3,
+  .scoreboard,
+  .guess-feed {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 480px) {
+  .board-plate,
+  .play-details {
+    padding: 10px;
+  }
+  .play-details {
+    grid-template-columns: 1fr 1fr;
+  }
+  .play-details .match-status,
+  .board-actions,
+  .play-details details {
+    grid-column: 1/-1;
+  }
+  .drawing-tools .board-action {
+    font-size: 0.78rem;
+  }
+  .swatches button {
+    height: 34px;
+    width: 30px;
+  }
+  .goban {
+    max-width: 100%;
+  }
+}

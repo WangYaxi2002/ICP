@@ -1,0 +1,74 @@
+name: icp
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: icp
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure .env first}
+      ICP_APP_PASSWORD: ${ICP_APP_PASSWORD:?Configure .env first}
+      ICP_MIGRATOR_PASSWORD: ${ICP_MIGRATOR_PASSWORD:?Configure .env first}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./db/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "icp"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+    restart: unless-stopped
+  redis:
+    image: redis:8-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Configure .env first}
+    command: ["sh", "-ec", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+  api:
+    image: icp-local/api:1.0
+    build: ./api
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/icp
+      SPRING_DATASOURCE_USERNAME: icp_app
+      SPRING_DATASOURCE_PASSWORD: ${ICP_APP_PASSWORD}
+      SPRING_FLYWAY_URL: jdbc:postgresql://postgres:5432/icp
+      SPRING_FLYWAY_USER: icp_migrator
+      SPRING_FLYWAY_PASSWORD: ${ICP_MIGRATOR_PASSWORD}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD}
+      ICP_ADMIN_USERNAME: ${ICP_ADMIN_USERNAME:-admin}
+      ICP_ADMIN_PASSWORD: ${ICP_ADMIN_PASSWORD:?Configure .env first}
+      ICP_COOKIE_SECURE: ${ICP_COOKIE_SECURE:-false}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 8s
+      timeout: 5s
+      start_period: 40s
+      retries: 15
+    restart: unless-stopped
+  web:
+    image: icp-local/web:1.0
+    build: ./web
+    ports:
+      - "${ICP_HTTP_PORT:-3000}:8080"
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+volumes:
+  pgdata:
+  redisdata:

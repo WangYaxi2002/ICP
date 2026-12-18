@@ -1,0 +1,25 @@
+{
+  "name": "icp-console",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "check:locales": "node scripts/check-locales.mjs",
+    "build": "npm run check:locales && vue-tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "element-plus": "^2.10.0",
+    "lucide-vue-next": "^0.468.0",
+    "pinia": "^3.0.0",
+    "vue": "^3.5.0",
+    "vue-i18n": "^11.1.0",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.0",
+    "vue-tsc": "^3.0.0"
+  }
+}

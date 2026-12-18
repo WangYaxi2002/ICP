@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 108 108">
+  <defs>
+    <linearGradient id="tile" x2=".86" y2="1">
+      <stop stop-color="#309487"/><stop offset=".5" stop-color="#107c70"/><stop offset="1" stop-color="#0c6059"/>
+    </linearGradient>
+    <linearGradient id="face" x2=".85" y2="1">
+      <stop stop-color="#f0ffec"/><stop offset=".6" stop-color="#caefda"/><stop offset="1" stop-color="#a2dac5"/>
+    </linearGradient>
+    <linearGradient id="gauge" x2=".9" y2="1">
+      <stop stop-color="#376e62"/><stop offset="1" stop-color="#1c4b46"/>
+    </linearGradient>
+    <filter id="shadow" x="-35%" y="-35%" width="180%" height="200%">
+      <feGaussianBlur stdDeviation="2.5"/>
+    </filter>
+  </defs>
+  <path fill="url(#tile)" d="M0 0h108v108H0z"/>
+  <g transform="rotate(-6 54 54)">
+    <path d="M40 34h28q6 0 7 7l3 27q1 10-9 11H40q-10 0-10-10l2-27q0-8 8-8Z" fill="#0b3936" opacity=".42" filter="url(#shadow)"/>
+    <path d="M40 32h27q7 0 8 7l3 27q1 10-9 11H39q-10 0-9-10l2-28q1-7 8-7Z" fill="#6ab59e"/>
+    <path d="M40 30h27q7 0 8 7l2.5 27q1 9-8.5 9.5H39q-10 0-9-9l2-27q1-7.5 8-7.5Z" fill="url(#face)"/>
+    <path d="M38.7 39q15-11.7 30.1.4l-6.1 11.1q-8.9-5.6-18-.1Z" fill="#94c3ab"/>
+    <path d="M40 39.9q13.8-10.3 27.1.3l-5.3 9q-8.1-4.8-16.7-.1Z" fill="url(#gauge)"/>
+    <path d="m44.5 40.4 1.5 1.8m3.2-4 .8 2.3m4.1-3.1v2.4m4.8-1.9-.7 2.3m4.8.1-1.4 1.8" fill="none" stroke="#c2ead1" stroke-width="1.2" stroke-linecap="round"/>
+    <path d="m52 46.6 7.9-7.3-4.8 8.1Z" fill="#ffda90"/>
+    <g fill="none" stroke="#84bcaa" stroke-width="2.2" stroke-linecap="round">
+      <path d="m39.7 56.3-1 9.2m5-9.2-.8 9.2m20.5-9.2.8 9.2m3.5-9.2 1 9.2"/>
+    </g>
+  </g>
+</svg>

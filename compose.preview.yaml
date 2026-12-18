@@ -1,0 +1,7 @@
+# Opt-in HTTP listener for local port forwarding alongside an HTTPS deployment.
+services:
+  web:
+    ports:
+      - "127.0.0.1:${ICP_PREVIEW_PORT:-3100}:8100"
+    volumes:
+      - ./web/loopback.conf:/etc/nginx/conf.d/loopback.conf:ro

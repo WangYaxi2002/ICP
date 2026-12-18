@@ -1,0 +1,19 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+target/
+__pycache__/
+test-results/
+*.log
+
+.icp-cloud/
+
+# Android signing keys and packaged binaries
+*.p12
+*.jks
+*.keystore
+*.apk
+*.aab
+*.idsig

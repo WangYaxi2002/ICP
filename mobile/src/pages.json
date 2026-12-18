@@ -1,0 +1,4 @@
+{
+  "pages": [{ "path": "pages/index/index", "style": { "navigationStyle": "custom" } }],
+  "globalStyle": { "navigationStyle": "custom", "backgroundColor": "#f5f6fa" }
+}

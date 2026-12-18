@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: icp-api
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+  session:
+    timeout: 30m
+    redis:
+      namespace: icp:session
+server:
+  servlet:
+    session:
+      cookie:
+        name: ICPSESSION
+        http-only: true
+        same-site: lax
+        secure: ${ICP_COOKIE_SECURE:false}
+icp:
+  admin:
+    username: ${ICP_ADMIN_USERNAME:admin}
+    password: ${ICP_ADMIN_PASSWORD:}

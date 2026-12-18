@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="184" height="108" viewBox="0 0 184 108" fill="none">
+  <defs>
+    <linearGradient id="cover" x1="47" y1="21" x2="120" y2="75" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a8b6ed"/><stop offset=".52" stop-color="#7a92cf"/><stop offset="1" stop-color="#607bb6"/>
+    </linearGradient>
+    <linearGradient id="coin" x1="122" y1="68" x2="151" y2="88" gradientUnits="userSpaceOnUse"><stop stop-color="#f3dfa5"/><stop offset="1" stop-color="#d7b970"/></linearGradient>
+  </defs>
+  <ellipse cx="101" cy="91" rx="58" ry="7" fill="#798aac" opacity=".10"/>
+  <path d="M29 70c-3 1-6 2-9 5m126-43c5-1 8-3 12-6" stroke="#abb9d7" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="m137 18 2-5 2 5 5 2-5 2-2 5-2-5-5-2 5-2Z" fill="#b1bfde"/>
+  <circle cx="28" cy="40" r="2.6" fill="#b4c0da"/>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path d="M41 35c-4 1-6 5-4 9l16 42c1 4 4 6 9 5l62-13c4-1 6-4 4-8l-16-42-71 7Z" fill="#5972a5" stroke="#6178a4" stroke-width="1.5"/>
+    <path d="m39 38 70-14 16 44c1 3-1 6-4 6L61 87c-2 1-4 0-5-2L39 38Z" fill="#edf0f5" stroke="#9baac4" stroke-width="1.1"/>
+    <path d="m58 80 62-13m-61 16 62-13" stroke="#c2cad6" stroke-width="1"/>
+    <path d="m39 31 61-13c4-1 8 1 9 5l15 40c1 3 0 5-4 6L59 82c-4 1-6-1-8-5L36 37c-1-3 0-5 3-6Z" fill="url(#cover)" stroke="#6980ad" stroke-width="1.35"/>
+    <path d="m42 32 18 49" stroke="#596fa2" stroke-width="4"/>
+    <path d="m47 32 17 46" stroke="#c0cef1" stroke-width="1"/>
+    <path d="m58 40 35-7m-32 14 26-5" stroke="#d4e1f7" stroke-width="2.2"/>
+    <path d="m97 20 17 47 5-1-17-47-5 1Z" fill="#566fa1"/>
+  </g>
+  <g stroke="#bb9d5f" stroke-width="1">
+    <path d="M117 78v4c0 3 7 6 16 6s15-3 15-6v-4" fill="#ceb072"/><ellipse cx="132.5" cy="78" rx="15.5" ry="5.8" fill="url(#coin)"/>
+    <path d="M115 74v4c0 3 7 6 16 6s15-3 15-6v-4" fill="#dabc78"/><ellipse cx="130.5" cy="74" rx="15.5" ry="5.8" fill="#eddaa2"/>
+    <path d="M118 68v4c0 3 7 6 15 6s15-3 15-6v-4" fill="#d8b974"/><ellipse cx="133" cy="68" rx="15" ry="5.7" fill="url(#coin)"/><ellipse cx="133" cy="68" rx="9" ry="3" opacity=".6"/>
+  </g>
+</svg>

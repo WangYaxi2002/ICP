@@ -40,6 +40,15 @@ public final class NativeClientRunner implements IcpClient.SessionStore {
                 fields[i] =
                         new String(Base64.getDecoder().decode(fields[i]), StandardCharsets.UTF_8);
             try {
+                if (fields[6].equals("normalize")) {
+                    reply(200, IcpClient.normalize(fields[0]));
+                    continue;
+                }
+                if (fields[6].equals("forget")) {
+                    store.cookies.clear();
+                    reply(204, "");
+                    continue;
+                }
                 IcpClient client = new IcpClient(fields[0], store);
                 Map<String, String> headers = new HashMap<>();
                 if (!fields[4].isEmpty()) headers.put("X-CSRF-TOKEN", fields[4]);

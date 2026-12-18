@@ -1,7 +1,7 @@
 {
   "name": "icp-mobile",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "scripts": {
     "build": "npm run check && npm run build:ledger && npm run build:weight",
     "check": "vue-tsc --noEmit",

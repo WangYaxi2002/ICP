@@ -41,6 +41,7 @@ async function save() {
   emit('busy', true)
   try {
     await api('/weight/profile', 'PUT', {
+      expectedProfile: initial,
       heightCm: h ? Number(h) : null,
       goal: type.value
         ? { type: type.value, startKg: s, targetKg: v, targetDate: day.value }

@@ -14,7 +14,9 @@ interface Reply {
   data: string
 }
 interface Call {
-  action: 'request' | 'connect' | 'export' | 'forget'
+  action: 'request' | 'connect' | 'export' | 'forget' | 'localRead' | 'localWrite' | 'localExport'
+  key?: string
+  values?: Record<string, string | null>
   path?: string
   method?: Method
   headers?: Record<string, string>
@@ -23,6 +25,14 @@ interface Call {
   filename?: string
 }
 export const native = window.IcpNative
+export const hasStorage = native?.storageVersion?.() === 1
+export function online() {
+  return native?.online?.() ?? navigator.onLine !== false
+}
+let generation = 0
+export function cancelRequests() {
+  generation++
+}
 let serial = 0
 const pending = new Map<number, (result: Reply) => void>()
 window.icpResult = (id, status, data) => {
@@ -96,24 +106,42 @@ export async function connect(address: string) {
 export async function forgetSession() {
   if (native) decode(await invoke({ action: 'forget' }))
 }
-export async function api<T = void>(
+export async function readLocal<T>(address: string, key: string): Promise<T | null> {
+  const { value } = decode<{ value: string | null }>(await invoke({ action: 'localRead', address, key }))
+  return value === null ? null : JSON.parse(value)
+}
+export async function writeLocal(address: string, key: string, data: unknown) {
+  decode(await invoke({
+    action: 'localWrite', address, values: { [key]: data === null ? null : JSON.stringify(data) },
+  }))
+}
+export async function exportLocal(address: string, filename: string, body: string) {
+  decode(await invoke({ action: 'localExport', address, filename, body }))
+}
+
+export async function remote<T = void>(
   path: string,
   method: Method = 'GET',
   body?: unknown,
   extra: Record<string, string> = {},
 ): Promise<T> {
+  const revision = generation
+  const check = () => {
+    if (revision !== generation) throw new ApiError(0, 'CANCELLED')
+  }
   const headers: Record<string, string> = { Accept: 'application/json', ...extra }
   const login = path === '/auth/login' && method === 'POST'
   const send = async () => {
     if (method !== 'GET') {
-      const csrf = await api<{ headerName: string; token: string }>('/auth/csrf')
+      const csrf = await remote<{ headerName: string; token: string }>('/auth/csrf')
+      check()
       if (!csrf?.headerName || !csrf.token) throw new ApiError(0, 'BAD_SERVER')
       headers[csrf.headerName] = csrf.token
       if (body !== undefined) headers['Content-Type'] = 'application/json'
     }
-    return decode<T>(
-      await transport({ action: 'request', path, method, headers, body: JSON.stringify(body) }),
-    )
+    const response = await transport({ action: 'request', path, method, headers, body: JSON.stringify(body) })
+    check()
+    return decode<T>(response)
   }
   try {
     return await send()
@@ -123,7 +151,24 @@ export async function api<T = void>(
   }
 }
 
+type BusinessStore = {
+  request: (path: string, method: Method, body: unknown, extra: Record<string, string>) => Promise<unknown>
+  export: (path: string, filename: string) => Promise<void>
+}
+let store: BusinessStore | undefined
+export function installStore(value: BusinessStore) {
+  store = value
+}
+export async function api<T = void>(
+  path: string, method: Method = 'GET', body?: unknown, extra: Record<string, string> = {},
+): Promise<T> {
+  if (store && /^\/(weight(?:[/?]|$)|tenants\/[^/]+\/ledger\/)/.test(path))
+    return await store.request(path, method, body, extra) as T
+  return remote<T>(path, method, body, extra)
+}
+
 export async function download(path: string, filename: string) {
+  if (store) return store.export(path, filename)
   if (native) {
     decode(await invoke({ action: 'export', path, filename, method: 'GET' }))
     return

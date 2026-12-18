@@ -52,7 +52,10 @@ class WeightController {
             String unit,
             String note,
             LocalDate originalDate,
-            Instant expectedUpdatedAt) {}
+            Instant expectedUpdatedAt,
+            Boolean createOnly) {}
+
+    record ProfileForm(BigDecimal heightCm, Goal goal, Profile expectedProfile) {}
 
     record Confirmation(Boolean confirm) {}
 
@@ -163,7 +166,9 @@ class WeightController {
         checkKg(kg);
         var note = form.note() == null ? "" : form.note().strip();
         if (note.codePointCount(0, note.length()) > 200) throw invalid("WEIGHT_NOTE");
+        boolean createOnly = Boolean.TRUE.equals(form.createOnly());
         if (form.originalDate() != null || form.expectedUpdatedAt() != null) {
+            if (createOnly) throw invalid("INVALID_REQUEST");
             LocalDate original = form.originalDate() == null ? date : form.originalDate();
             var updatedAt =
                     form.expectedUpdatedAt() == null
@@ -193,19 +198,25 @@ class WeightController {
                 throw new ApiException(HttpStatus.CONFLICT, "WEIGHT_DATE_TAKEN");
             }
         }
-        return db.queryForObject(
-                """
-                INSERT INTO weight_entry(account_id,entry_date,kg,note) VALUES(?,?,?,?)
-                ON CONFLICT(account_id, entry_date) DO UPDATE
-                   SET kg=excluded.kg, note=excluded.note,
-                       updated_at=greatest(clock_timestamp(),weight_entry.updated_at+interval '1 microsecond')
-                RETURNING entry_date,kg,note,created_at,updated_at
-                """,
-                ENTRY,
-                user.id(),
-                date,
-                kg.setScale(2, RoundingMode.HALF_UP),
-                note);
+        return db
+                .query(
+                        """
+                        INSERT INTO weight_entry(account_id,entry_date,kg,note) VALUES(?,?,?,?)
+                        ON CONFLICT(account_id, entry_date) DO UPDATE
+                           SET kg=excluded.kg, note=excluded.note,
+                               updated_at=greatest(clock_timestamp(),weight_entry.updated_at+interval '1 microsecond')
+                           WHERE NOT ?
+                        RETURNING entry_date,kg,note,created_at,updated_at
+                        """,
+                        ENTRY,
+                        user.id(),
+                        date,
+                        kg.setScale(2, RoundingMode.HALF_UP),
+                        note,
+                        createOnly)
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "WEIGHT_DATE_TAKEN"));
     }
 
     @DeleteMapping("/entries/{date}")
@@ -253,7 +264,7 @@ class WeightController {
 
     @PutMapping("/profile")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void profile(@AuthenticationPrincipal CurrentUser user, @RequestBody Profile profile) {
+    void profile(@AuthenticationPrincipal CurrentUser user, @RequestBody ProfileForm profile) {
         scope(user);
         BigDecimal height = profile.heightCm();
         if (height != null
@@ -275,19 +286,37 @@ class WeightController {
                     || ("lose".equals(goal.type()) && direction >= 0)
                     || ("gain".equals(goal.type()) && direction <= 0)) throw invalid("WEIGHT_GOAL");
         }
-        db.update(
-                """
-                INSERT INTO weight_profile(account_id,height_cm,goal_type,start_kg,target_kg,target_date)
-                VALUES(?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET
-                height_cm=excluded.height_cm, goal_type=excluded.goal_type, start_kg=excluded.start_kg,
-                target_kg=excluded.target_kg, target_date=excluded.target_date
-                """,
-                user.id(),
-                height,
-                goal == null ? null : goal.type(),
-                goal == null ? null : goal.startKg(),
-                goal == null ? null : goal.targetKg(),
-                goal == null ? null : goal.targetDate());
+        Profile expected = profile.expectedProfile();
+        Goal oldGoal = expected == null ? null : expected.goal();
+        // A missing profile reads as all nulls. Recheck the locked row on conflict, including
+        // when two devices create their first profile concurrently.
+        boolean allowInsert = expected == null || (expected.heightCm() == null && oldGoal == null);
+        int changed =
+                db.update(
+                        """
+                        INSERT INTO weight_profile AS p(account_id,height_cm,goal_type,start_kg,target_kg,target_date)
+                        SELECT ?,?,?,?,?,? WHERE ? OR EXISTS (SELECT 1 FROM weight_profile WHERE account_id=?)
+                        ON CONFLICT(account_id) DO UPDATE SET
+                            height_cm=excluded.height_cm, goal_type=excluded.goal_type, start_kg=excluded.start_kg,
+                            target_kg=excluded.target_kg, target_date=excluded.target_date
+                        WHERE ? OR (p.height_cm,p.goal_type,p.start_kg,p.target_kg,p.target_date)
+                                   IS NOT DISTINCT FROM (?,?,?,?,?)
+                        """,
+                        user.id(),
+                        height,
+                        goal == null ? null : goal.type(),
+                        goal == null ? null : goal.startKg(),
+                        goal == null ? null : goal.targetKg(),
+                        goal == null ? null : goal.targetDate(),
+                        allowInsert,
+                        user.id(),
+                        expected == null,
+                        expected == null ? null : expected.heightCm(),
+                        oldGoal == null ? null : oldGoal.type(),
+                        oldGoal == null ? null : oldGoal.startKg(),
+                        oldGoal == null ? null : oldGoal.targetKg(),
+                        oldGoal == null ? null : oldGoal.targetDate());
+        if (changed == 0) throw new ApiException(HttpStatus.CONFLICT, "WEIGHT_STALE_PROFILE");
     }
 
     @GetMapping("/export.csv")

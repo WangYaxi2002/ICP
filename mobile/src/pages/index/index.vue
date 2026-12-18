@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   Building2,
   ArrowRight,
@@ -22,7 +22,9 @@ import {
 import Business from 'icp-business'
 import hero from 'icp-hero'
 import { useMobileSession } from '../../../shared/session'
-import { native } from '../../../shared/api'
+import { native, hasStorage } from '../../../shared/api'
+import SyncPanel from './SyncPanel.vue'
+import { importDevice, skipImport, sync, toggleAuto } from '../../../shared/offline'
 import { ledger, product, locale, tr, toggleLanguage, problem } from '../../../shared/i18n'
 const {
   me,
@@ -47,8 +49,14 @@ const {
   reload,
   logout,
   saveServer,
+  deviceOnly,
+  useDevice,
+  connectCloud,
 } = useMobileSession()
 const reveal = ref(false)
+const useHttp = computed(() =>
+  /^http:\/\//i.test((configuring.value ? draft.value : address.value).trim()),
+)
 watch(stage, () => {
   reveal.value = false
 })
@@ -86,7 +94,7 @@ function editServer() {
           :disabled="busy"
           @click="editServer"
         >
-          <Server :size="16" /><text>{{ address.replace(/^https?:\/\//, '') }}</text>
+          <Server :size="16" /><text>{{ address }}</text>
         </button>
         <view v-else class="icp-wordmark"><span class="icp-mark"></span>ICP</view>
         <button class="icp-text" data-testid="locale" @click="toggleLanguage">
@@ -103,6 +111,13 @@ function editServer() {
               ? tr('首次登录，请更新临时密码', 'Choose a new password to continue')
               : tr('使用 ICP 账号登录', 'Sign in with your ICP account')
         }}</view>
+        <view v-if="useHttp" class="icp-http-warning" data-testid="http-warning" role="status">
+          <ShieldAlert :size="18" />
+          <text>{{ tr(
+            'HTTP 会明文传输密码、会话和业务数据。仅限调试，请使用测试账号。',
+            'HTTP sends passwords, session cookies and app data without encryption. Use a test account only.',
+          ) }}</text>
+        </view>
         <view v-if="configuring" class="icp-fields">
           <text class="icp-caption">{{ tr('服务器地址', 'Server address') }}</text>
           <view class="icp-input">
@@ -113,19 +128,15 @@ function editServer() {
               confirm-type="done"
               data-testid="server-address"
               :maxlength="256"
+              :disabled="busy"
               @confirm="saveServer"
             />
           </view>
-          <text class="icp-hint">{{
-            draft.trim().startsWith('http://')
-              ? tr(
-                  'HTTP 连接未加密，仅限可信局域网调试。',
-                  'HTTP is unencrypted. Use only on a trusted test network.',
-                )
-              : tr(
-                  '填写管理员提供的 ICP 站点地址，两款应用可使用同一地址。',
-                  'Use the ICP address from your administrator for both apps.',
-                )
+          <text v-if="!useHttp" class="icp-hint">{{
+            tr(
+              '建议使用 HTTPS。调试时可填写 http://服务器IP:端口。',
+              'HTTPS is recommended. For testing, enter http://IP:port.',
+            )
           }}</text>
           <text v-if="error" role="alert" class="icp-error">{{ problem(error) }}</text>
           <button
@@ -134,13 +145,13 @@ function editServer() {
             data-testid="connect"
             @click="saveServer"
           >
-            {{ tr('连接服务器', 'Connect')
+            {{ useHttp ? tr('使用 HTTP 连接', 'Connect over HTTP') : tr('连接服务器', 'Connect')
             }}<LoaderCircle v-if="busy" class="icp-spin" :size="18" /><ArrowRight
               v-else
               :size="18"
             />
           </button>
-          <button v-if="address" class="icp-text icp-center" @click="cancelServer">
+          <button v-if="address" class="icp-text icp-center" :disabled="busy" @click="cancelServer">
             {{ tr('取消', 'Cancel') }}
           </button>
         </view>
@@ -208,6 +219,15 @@ function editServer() {
             />
           </button>
         </view>
+        <button
+          v-if="hasStorage && stage === 'login'"
+          class="icp-text icp-local"
+          data-testid="use-local"
+          :disabled="busy"
+          @click="useDevice"
+        >
+          <CloudOff :size="18" />{{ tr('仅在本机使用', 'Use on this device only') }}
+        </button>
       </view>
     </view>
     <view v-else-if="stage === 'loading'" class="icp-state"
@@ -215,7 +235,8 @@ function editServer() {
     /></view>
     <template v-else>
       <view v-if="me" class="icp-bar">
-        <button data-testid="workspace" class="icp-company" @click="sheet = 'workspace'">
+        <view v-if="deviceOnly" class="icp-company"><CloudOff :size="17" />{{ label }}</view>
+        <button v-else data-testid="workspace" class="icp-company" @click="sheet = 'workspace'">
           <Building2 :size="17" /><text>{{ label }}</text
           ><ChevronDown :size="16" />
         </button>
@@ -234,11 +255,25 @@ function editServer() {
           :aria-label="tr('我的账号', 'My account')"
           @click="sheet = 'account'"
         >
-          {{ initial }}
+          <UserRound v-if="deviceOnly" :size="18" />
+          <template v-else>{{ initial }}</template>
         </button>
       </view>
       <view v-if="stage === 'ready' && me">
         <view v-if="error" class="icp-error icp-network">{{ problem(error) }}</view>
+        <SyncPanel
+          v-if="hasStorage"
+          :label="label"
+          :username="me.username"
+          :writable="writable"
+          @connect="connectCloud"
+          @sync="sync()"
+          @toggle-auto="toggleAuto"
+          @skip="skipImport"
+          @import="importDevice"
+          @keep-local="sync('local')"
+          @use-cloud="sync('cloud')"
+        />
         <Business
           :key="me.id + ':' + me.activeTenantId"
           :tenant-id="me.activeTenantId || ''"
@@ -278,6 +313,9 @@ function editServer() {
         <button class="icp-text" :disabled="busy" @click="reload()">
           <RefreshCw :size="16" />{{ tr('重新加载', 'Retry') }}
         </button>
+        <button v-if="hasStorage && !me" class="icp-text" data-testid="use-local" :disabled="busy" @click="useDevice">
+          <CloudOff :size="18" />{{ tr('仅在本机使用', 'Use on this device only') }}
+        </button>
         <button v-if="!me && native" class="icp-text" @click="editServer">
           {{ tr('更换服务器', 'Change server') }}
         </button>
@@ -293,8 +331,8 @@ function editServer() {
             <X :size="20" />
           </button>
           <template v-if="sheet === 'account'">
-            <view class="icp-name">{{ me.displayName || me.username }}</view>
-            <view class="icp-detail">{{ me.username }} · {{ address || locationHost() }}</view>
+            <view class="icp-name">{{ deviceOnly ? label : me.displayName || me.username }}</view>
+            <view v-if="!deviceOnly" class="icp-detail">{{ me.username }} · {{ address || locationHost() }}</view>
             <button class="icp-row" data-testid="locale" @click="toggleLanguage">
               <Languages :size="19" />{{ tr('切换为英文', 'Switch to Chinese')
               }}<ChevronRight :size="17" />
@@ -321,7 +359,10 @@ function editServer() {
               tr('尚未加入任何企业。', 'You have no enterprise memberships.')
             }}</text>
           </template>
-          <button class="icp-row icp-exit" data-testid="signout" :disabled="busy" @click="logout">
+          <button v-if="deviceOnly" class="icp-row" @click="connectCloud">
+            <Server :size="18" />{{ tr('登录同步', 'Sign in to sync') }}
+          </button>
+          <button v-else class="icp-row icp-exit" data-testid="signout" :disabled="busy" @click="logout">
             <LogOut :size="18" />{{ tr('退出登录', 'Sign out') }}
           </button>
         </view>

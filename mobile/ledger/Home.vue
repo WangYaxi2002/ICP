@@ -239,7 +239,8 @@ async function save(payload: Record<string, unknown>) {
     const record = await api<Account | Entry | Category | Project>(
       url,
       target.record ? 'PUT' : 'POST',
-      payload,
+      target.record && target.kind !== 'entries'
+        ? { ...payload, expectedItem: target.record } : payload,
       headers,
     )
     if (!mounted || editor.value?.key !== target.key) return
@@ -360,7 +361,7 @@ onBeforeUnmount(() => {
         ><view class="ml-appmark"><BookOpen :size="24" :stroke-width="1.8" /></view>
         <view
           ><text class="ml-h1">{{ tr('灵账', 'Ling Ledger') }}</text
-          ><text class="ml-subtitle">{{ tr('企业共享账本', 'Shared ledger') }}</text></view
+          ><text class="ml-subtitle">{{ tenantId === 'local' ? tr('本机账本', 'Local ledger') : tr('企业共享账本', 'Shared ledger') }}</text></view
         ></view
       >
       <button

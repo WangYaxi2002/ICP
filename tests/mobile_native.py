@@ -1,7 +1,7 @@
 """Run the packaged uni-app bundles against the Android HTTP client on the JVM.
 
-Chromium supplies the WebView here. The Android key store and file picker are
-represented by two independent in-memory cookie jars and CSV buffers.
+Chromium supplies the WebView here. Each device gets its own SQLite database,
+in-memory cookie jar and CSV buffer in place of Android's persistent services.
 """
 
 import base64
@@ -9,8 +9,9 @@ import json
 import mimetypes
 import os
 import shutil
+import sqlite3
 import subprocess
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from datetime import date, timedelta
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -41,7 +42,14 @@ class Device:
             )
         )
         self.apk = stack.enter_context(ZipFile(ROOT / f"mobile/dist/icp-{app}.apk"))
+        self.db = sqlite3.connect(":memory:")
+        stack.callback(self.db.close)
+        self.db.execute(
+            "CREATE TABLE storage(address TEXT, key TEXT, value TEXT NOT NULL, PRIMARY KEY(address,key))"
+        )
         self.address = ""
+        self.online = True
+        self.lose_response = None
         self.csv = ""
         self.errors = []
         self.page = browser.new_page(
@@ -60,6 +68,8 @@ class Device:
           delete Crypto.prototype.randomUUID
           window.IcpNative = {
             server: () => localStorage.getItem("testOrigin") || "",
+            storageVersion: () => 1,
+            online: () => localStorage.getItem("testOffline") !== "true",
             invoke: (id, data) => window.testNative(JSON.parse(data)).then(([status, raw]) => {
               if (JSON.parse(data).action === "connect" && status === 200)
                 localStorage.setItem("testOrigin", JSON.parse(raw).address)
@@ -67,6 +77,25 @@ class Device:
             })
           }
         """)
+
+    def set_online(self, online):
+        self.online = online
+        if self.page.url == "about:blank":
+            if not online:
+                self.page.add_init_script("""
+                  if (localStorage.getItem('testOffline') === null)
+                    localStorage.setItem('testOffline', 'true')
+                """)
+            return
+        self.page.evaluate("""online => {
+            localStorage.setItem('testOffline', String(!online))
+            window.dispatchEvent(new Event('icp:connectivity'))
+        }""", online)
+
+    def wait_for_sync(self):
+        self.page.locator(
+            '[data-testid="sync-status"][data-state="synced"][data-pending="0"]'
+        ).wait_for(state="attached", timeout=30000)
 
     def assets(self, route):
         url = route.request.url
@@ -99,13 +128,65 @@ class Device:
         status, data = self.runner.stdout.readline().rstrip("\n").split("\t")
         return int(status), base64.b64decode(data).decode()
 
+    def check_addresses(self):
+        # Only normalize these examples. Never send a request to a sample host.
+        for address, origin in [
+            ("http://203.0.113.8:8080/", "http://203.0.113.8:8080"),
+            ("http://example.com", "http://example.com"),
+            (" HTTP://ICP.Example.com:3000/api/v1/ ", "http://icp.example.com:3000"),
+            ("https://ICP.example.com:8443/api/v1", "https://icp.example.com:8443"),
+        ]:
+            assert self.call(address, "", action="normalize") == (200, origin), address
+        for address in [
+            "example.com:8080",
+            "ftp://example.com",
+            "http://user:pass@example.com",
+            "http://999.0.0.1",
+            "http://example.com:",
+            "http://example.com:0",
+            "http://example.com:65536",
+            "http://example.com/login",
+            "http://example.com/?query",
+            "https://example.com/#fragment",
+        ]:
+            assert self.call(address, "", action="normalize") == (0, "BAD_ADDRESS"), address
+
     def invoke(self, data):
-        if data["action"] == "connect":
+        action = data["action"]
+        if action in ("localRead", "localWrite", "localExport"):
+            address = data.get("address")
+            if address not in ("", self.address):
+                return 0, json.dumps({"code": "LOCAL_STORAGE_ERROR"})
+            if action == "localRead":
+                row = self.db.execute(
+                    "SELECT value FROM storage WHERE address=? AND key=?", (address, data["key"])
+                ).fetchone()
+                return 200, json.dumps({"value": row[0] if row else None})
+            if action == "localWrite":
+                with self.db:
+                    for key, value in data["values"].items():
+                        if value is None:
+                            self.db.execute(
+                                "DELETE FROM storage WHERE address=? AND key=?", (address, key)
+                            )
+                        else:
+                            self.db.execute(
+                                "INSERT OR REPLACE INTO storage VALUES (?,?,?)", (address, key, value)
+                            )
+            else:
+                self.csv = data["body"]
+            return 204, ""
+        if action == "forget":
+            return self.call(self.address, "", action="forget")
+        if not self.online:
+            return 0, json.dumps({"code": "NETWORK_ERROR"})
+        if action == "connect":
             address = data["address"]
             status, text = self.call(address, "/health")
             if status == 200 and json.loads(text)["status"] == "UP":
-                self.address = address
-                return 200, json.dumps({"address": address})
+                _, self.address = self.call(address, "", action="normalize")
+                self.call(self.address, "", action="forget")
+                return 200, json.dumps({"address": self.address})
         else:
             status, text = self.call(
                 self.address,
@@ -113,9 +194,12 @@ class Device:
                 data["method"],
                 data.get("body", ""),
                 data.get("headers"),
-                data["action"],
+                action,
             )
-            if data["action"] == "export" and status == 200:
+            if self.lose_response == (data["method"], data["path"]) and 200 <= status < 300:
+                self.lose_response = None
+                return 0, json.dumps({"code": "NETWORK_ERROR"})
+            if action == "export" and status == 200:
                 self.csv = text
                 return 200, ""
         if not status:
@@ -125,22 +209,41 @@ class Device:
     def login(self, name, secret, permanent=None):
         page = self.page
         page.goto(LOCAL)
-        field(page, "server-address").fill("http://example.com")
+        address = field(page, "server-address")
+        warning = page.get_by_test_id("http-warning")
+        address.fill("http://example.com:3000")
+        expect(warning).to_be_visible()
+        address.fill("https://example.com")
+        expect(warning).to_be_hidden()
+        address.fill("ftp://127.0.0.1")
         page.get_by_test_id("connect").tap()
         expect(page.get_by_role("alert")).to_be_visible()
+        self.connect()
+        self.sign_in(name, secret, permanent)
+
+    def connect(self):
+        page = self.page
         field(page, "server-address").fill(base_url())
         page.get_by_test_id("connect").tap()
+
+    def sign_in(self, name, secret, permanent=None):
+        page = self.page
+        warning = page.get_by_test_id("http-warning")
         field(page, "username").fill(name)
+        http = urlsplit(base_url()).scheme == "http"
+        expect(warning).to_be_visible(visible=http)
         field(page, "password").fill(secret)
         page.get_by_test_id("auth-submit").tap()
         if permanent:
             field(page, "new-password").wait_for()
+            expect(warning).to_be_visible(visible=http)
             field(page, "password").fill(secret)
             for key in ("new-password", "repeat-password"):
                 field(page, key).fill(permanent)
             page.get_by_test_id("auth-submit").tap()
 
     def export(self, button, match):
+        self.csv = ""
         self.page.get_by_test_id(button).tap()
         for _ in range(80):
             self.page.wait_for_timeout(80)
@@ -149,13 +252,8 @@ class Device:
         assert match in self.csv, "CSV does not contain the new entry"
 
 
-def main():
-    require_test_instance()
-    team = Company.create()
-    name, temp, secret = unique("phone"), password(), password()
-    team.owner.client.call(
-        "POST", team.base + "/members", create_body(name, temp, [READ, WRITE, WEIGHT])
-    )
+@contextmanager
+def devices():
     with (
         TemporaryDirectory() as classes,
         sync_playwright() as driver,
@@ -180,8 +278,20 @@ def main():
             or shutil.which("google-chrome")
         )
         stack.callback(browser.close)
-        ledger = Device(stack, classes, browser, "ledger")
-        weight = Device(stack, classes, browser, "weight")
+        ledger, weight = (Device(stack, classes, browser, app) for app in ("ledger", "weight"))
+        yield ledger, weight
+        assert not ledger.errors and not weight.errors, (ledger.errors, weight.errors)
+
+
+def main():
+    require_test_instance()
+    team = Company.create()
+    name, temp, secret = unique("phone"), password(), password()
+    team.owner.client.call(
+        "POST", team.base + "/members", create_body(name, temp, [READ, WRITE, WEIGHT])
+    )
+    with devices() as (ledger, weight):
+        ledger.check_addresses()
         assert ledger.call(base_url(), "/auth/login", "POST", "{}")[0] == 403
         assert ledger.call(base_url(), "/platform/tenants") == (0, "BAD_ADDRESS")
         if secure := os.getenv("ICP_TEST_SECURE_URL"):
@@ -203,6 +313,7 @@ def main():
             page.get_by_test_id("mobile-ledger-save").tap()
             expect(page.get_by_text(title, exact=True).first).to_be_visible()
             fits(page)
+        ledger.wait_for_sync()
         assert (
             team.owner.client.call("GET", team.ledger + "/projects")[0]["budget"]
             == 4500
@@ -216,6 +327,7 @@ def main():
         page.get_by_test_id("mobile-ledger-tab-entries").tap()
         expect(page.get_by_text("安卓端流水", exact=True)).to_be_visible()
         ledger.export("mobile-ledger-export", "安卓端流水")
+        ledger.wait_for_sync()
         assert team.owner.client.call("GET", team.ledger + "/stats")["expense"] == 42.75
         print(
             "PASS  Packaged ledger, Java networking, first password change, CSRF, accounts, categories, project budgets, enterprise posting and CSV"
@@ -228,6 +340,7 @@ def main():
         journal.get_by_test_id("weight-save").tap()
         journal.get_by_test_id("weight-tab-profile").tap()
         weight.export("weight-export", "安卓打卡")
+        weight.wait_for_sync()
         member = Client()
         member.login(name, secret)
         member.switch(team.id)
@@ -243,6 +356,7 @@ def main():
         journal.get_by_test_id("weight-settings-save").tap()
         expect(journal.get_by_test_id("weight-settings-save")).to_have_count(0)
         fits(journal)
+        weight.wait_for_sync()
         profile = member.call("GET", "/weight")["profile"]
         assert profile["heightCm"] == 175 and profile["goal"]["targetKg"] == 70
         print(
@@ -252,6 +366,13 @@ def main():
         role = second.owner.client.role(second.id, "Reader", [READ])
         member.accept(second.owner.client.invite(second.id, role["id"]))
         page.reload()
+        page.get_by_test_id("workspace").tap()
+        expect(page.get_by_test_id("tenant-" + second.id)).to_be_visible()
+        ledger.set_online(False)
+        page.get_by_test_id("tenant-" + second.id).tap()
+        page.get_by_test_id("mobile-ledger-tab-entries").tap()
+        expect(page.get_by_text("安卓端流水", exact=True)).to_be_visible()
+        ledger.set_online(True)
         page.get_by_test_id("workspace").tap()
         page.get_by_test_id("tenant-" + second.id).tap()
         page.get_by_test_id("mobile-ledger-tab-entries").tap()
@@ -266,7 +387,6 @@ def main():
         assert ledger.call(base_url(), "/me")[0] == 401
         journal.reload()
         expect(journal.get_by_test_id("weight-new")).to_be_visible()
-        assert not ledger.errors and not weight.errors, (ledger.errors, weight.errors)
         print(
             "PASS  Workspace change, read-only ledger, isolated sessions, packaged assets and CSP"
         )

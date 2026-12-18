@@ -9,6 +9,8 @@ declare module 'icp-hero' {
 interface Window {
   IcpNative?: {
     server():string
+    storageVersion?(): number
+    online?(): boolean
     invoke(serial:number, payload:string):void
   }
   icpResult: (serial:number, status:number, data:string)=>void

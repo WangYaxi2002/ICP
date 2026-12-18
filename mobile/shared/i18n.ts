@@ -36,14 +36,16 @@ export function problem(error: unknown): string {
       'Check your ICP server address and service status.',
     ),
     BAD_ADDRESS: tr(
-      '请输入完整的 HTTPS 地址，或局域网 HTTP 地址。',
-      'Enter an HTTPS address or a private-network HTTP address.',
+      '请输入完整的 HTTPS 或 HTTP 地址，可包含端口号。',
+      'Enter a full HTTPS or HTTP address, including the port if needed.',
     ),
     INSECURE_COOKIE: tr(
-      '此服务器要求 HTTPS，请使用安全地址。',
-      'This server requires HTTPS. Use its secure address.',
+      '服务器要求通过 HTTPS 发送会话。请改用 HTTPS，或检查调试服务器的 Secure Cookie 配置。',
+      'The server requires HTTPS for session cookies. Use HTTPS or check the test server’s Secure cookie setting.',
     ),
     CSRF_INVALID: tr('会话校验失败，请重新登录。', 'Session check failed. Please sign in again.'),
+    LOCAL_STORAGE_ERROR: tr('无法读写本机数据库，请检查剩余空间并重试。', 'Cannot access the local database. Check free storage and retry.'),
+    SYNC_CONFLICT: tr('数据已有变化，请重新核对后再同步。', 'Data has changed. Review and sync again.'),
     EXPORT_FAILED: tr(
       '未能保存文件，请检查可用空间。',
       'Could not save the file. Check available storage.',

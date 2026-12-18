@@ -1,56 +1,37 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import type { Match } from './boards/gomoku'
 import GobanGrid from './boards/GobanGrid.vue'
+import ReplayStepper from './boards/ReplayStepper.vue'
 import './boards/boards.css'
 const props = defineProps<{ data: Record<string, unknown>; names?: Record<string, string> }>()
-const { t } = useI18n(),
-  cursor = ref(0)
+const { t } = useI18n()
 const match = computed(() => props.data as unknown as Match)
 const moves = computed(() => match.value.moves || [])
-watch(
-  [() => match.value.black, () => moves.value.length],
-  () => {
-    cursor.value = moves.value.length
-  },
-  { immediate: true },
-)
+const open = ref(false)
+const cursor = ref(moves.value.length)
 </script>
 <template>
-  <details class="archived-game">
-    <summary>{{ t('gamesBoards.replay') }}</summary>
-    <p v-if="match.winner">
-      {{
-        t('gamesBoards.winner', { name: names?.[match.winner] || t('gamesBoards.formerPlayer') })
-      }}
-    </p>
-    <GobanGrid
-      :moves="moves.slice(0, cursor)"
-      :white="match.white"
-      :winning="cursor === moves.length ? match.winningLine || [] : []"
-    />
-    <div class="stepper">
-      <button :aria-label="t('gamesBoards.previous')" :disabled="!cursor" @click="cursor--">
-        <ChevronLeft :size="16" />
-      </button>
-      <input
-        type="range"
-        :aria-label="t('gamesBoards.replay')"
-        min="0"
-        :max="moves.length"
-        v-model.number="cursor"
+  <details class="archived-game" @toggle="open = ($event.target as HTMLDetailsElement).open">
+    <summary>
+      {{ t('gamesBoards.replay') }} · {{ t('gamesBoards.moveCount', { n: moves.length }) }}
+    </summary>
+    <template v-if="open">
+      <p v-for="color in ['black', 'white'] as const" :key="color" class="go-seat">
+        <i class="go-stone" :class="{ white: color === 'white' }" />
+        {{ t('gamesBoards.' + color) }} ·
+        {{ names?.[match[color]] || t('gamesBoards.formerPlayer') }}
+      </p>
+      <p v-if="match.winner && match.reason">{{ t('gamesBoards.reason.' + match.reason) }}</p>
+      <GobanGrid
+        v-if="moves.length"
+        :moves="moves.slice(0, cursor)"
+        :white="match.white"
+        :winning="cursor === moves.length ? match.winningLine || [] : []"
       />
-      <button
-        :aria-label="t('gamesBoards.next')"
-        :disabled="cursor === moves.length"
-        @click="cursor++"
-      >
-        <ChevronRight :size="16" />
-      </button>
-      <small>{{ cursor }} / {{ moves.length }}</small>
-    </div>
+      <ReplayStepper v-model="cursor" :total="moves.length" />
+    </template>
   </details>
 </template>
 <style scoped>
@@ -63,6 +44,13 @@ watch(
 .archived-game summary {
   cursor: pointer;
   font-weight: 600;
+}
+.archived-game p {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.archived-game .go-stone {
+  width: 16px;
 }
 .archived-game .goban,
 .archived-game .stepper {

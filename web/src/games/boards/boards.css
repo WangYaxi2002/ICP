@@ -77,12 +77,19 @@
   opacity: 1;
   cursor: default;
 }
-.intersection.legal:hover:before {
-  content: '';
-  width: 42%;
-  aspect-ratio: 1;
-  border: 1px dashed #554b37;
-  border-radius: 50%;
+.intersection.legal:focus-visible {
+  outline: 2px solid #194c69;
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .intersection.legal:hover:before {
+    content: '';
+    position: absolute;
+    inset: 16%;
+    border: 1px dashed #554b37;
+    border-radius: 50%;
+    background: #ffffff42;
+  }
 }
 .go-stone {
   display: block;
@@ -95,6 +102,8 @@
 }
 .go-stone.white {
   background: radial-gradient(ellipse at 32% 25%, #fff, #f5f2e9 65%, #bcb6a7);
+  outline: 1px solid #87795955;
+  outline-offset: -1px;
 }
 .go-stone.last:after {
   content: '';
@@ -184,10 +193,16 @@
 }
 .stepper {
   flex-wrap: nowrap;
-  max-width: 100%;
+  width: 100%;
+}
+.stepper small {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .stepper input {
-  max-width: 100px;
+  flex: 1;
+  min-width: 0;
+  accent-color: #236454;
 }
 .sketch-paper {
   overflow: hidden;

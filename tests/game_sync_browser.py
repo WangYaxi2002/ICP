@@ -44,6 +44,8 @@ class GameApi:
         self.actions = []
         self.create = None
         self.disabled = False
+        self.waiting = False
+        self.guest_online = True
 
     def me(self):
         teams = [
@@ -82,7 +84,7 @@ class GameApi:
             "game": "DRAW_GUESS" if drawing else "MIND_SYNC",
             "name": "Studio" if drawing else "Word room",
             "hostId": "artist",
-            "status": "RUNNING",
+            "status": "WAITING" if self.waiting else "RUNNING",
             "phase": phase,
             "phaseSeq": 1,
             "version": 1,
@@ -94,7 +96,7 @@ class GameApi:
             "myRole": "PLAYER",
             "members": [
                 {"id": "artist", "name": "Artist", "role": "PLAYER", "online": True},
-                {"id": "guest", "name": f"Guest {seq}", "role": "PLAYER", "online": True},
+                {"id": "guest", "name": f"Guest {seq}", "role": "PLAYER", "online": self.guest_online},
             ],
         }
 
@@ -173,7 +175,19 @@ def run(browser, origin):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
     page.set_viewport_size({"width": 393, "height": 852})
     page.clock.install()
+    api.waiting = True
+    api.guest_online = False
     page.goto(f"{url}?room={WORD}")
+    expect(page.get_by_test_id("game-start")).to_be_disabled()
+    expect(page.locator(".game-rule-summary")).to_contain_text("Guest")
+    api.guest_online = True
+    next_snapshot(page, api, WORD)
+    expect(page.get_by_test_id("game-start")).to_be_enabled()
+    page.get_by_test_id("game-leave-open").click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    api.waiting = False
+    next_snapshot(page, api, WORD)
+    expect(page.get_by_role("dialog")).to_have_count(0)
     field = page.get_by_test_id("game-word")
     field.fill("unsent draft")
     with page.expect_response("**/reports"):
@@ -208,9 +222,20 @@ def run(browser, origin):
     touch.send(
         "Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + 55, "y": y + 40}]}
     )
-    with page.expect_response("**/actions"):
+    # The next stroke may already be complete while the first is still being saved.
+    delayed = []
+    page.route("**/actions", lambda route: delayed.append(route), times=1)
+    with page.expect_request("**/actions"):
         touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-    (stroke,) = api.actions
+    touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x + 30, "y": y}]})
+    touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    assert not api.actions
+    with page.expect_request("**/actions"):
+        api.handle(delayed[0])
+    expect(page.get_by_test_id("game-back")).to_be_enabled()
+    stroke, second = api.actions
+    assert second["type"] == "stroke"
+    assert second["payload"]["points"][0][0] > stroke["payload"]["points"][0][0]
     assert stroke["type"] == "stroke" and len(stroke["payload"]["points"]) >= 2
     assert all(0 <= coord <= 1 for point in stroke["payload"]["points"] for coord in point)
 
@@ -241,5 +266,5 @@ if __name__ == "__main__":
         server.shutdown()
         server.server_close()
     print(
-        "PASS responsive lobby, stable drafts, scoped polling, revocation, touch strokes, and late tenant responses"
+        "PASS responsive lobby, offline seats, stable drafts, scoped polling, revocation, queued touch strokes, and late tenant responses"
     )

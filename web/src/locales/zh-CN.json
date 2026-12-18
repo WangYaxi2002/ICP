@@ -88,9 +88,17 @@
     "roles": "角色管理",
     "invites": "成员邀请",
     "audit": "审计日志",
+    "downloads": "文件下载",
     "games": "休闲游戏",
     "weight": "体重打卡",
     "ledger": "灵账"
+  },
+  "downloads": {
+    "requirements": "适用于 Android 8.0 及以上版本。安装后，请填写 ICP 服务地址并使用现有账号登录。",
+    "empty": "当前企业暂无可下载的安装包。",
+    "action": "下载 APK",
+    "label": "下载{app} APK",
+    "missing": "安装包已不可用，请刷新列表。"
   },
   "shell": {
     "workspace": "当前工作空间",

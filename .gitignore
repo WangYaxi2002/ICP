@@ -14,6 +14,8 @@ test-results/
 *.p12
 *.jks
 *.keystore
+icp-release-password.txt
+.icp-signing/
 *.apk
 *.aab
 *.idsig

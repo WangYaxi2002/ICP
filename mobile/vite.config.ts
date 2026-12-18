@@ -16,6 +16,12 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     strictPort: true,
+    // uni-app defaults to strict: false, which would bypass Vite's file deny list.
+    fs: {
+      strict: true,
+      allow: [__dirname, resolve(__dirname, '../web/src')],
+      deny: ['.env', '.env.*', '*.{crt,pem}', '**/*.apk', '**/.icp-apk.*'],
+    },
     proxy: {
       '/api': { target: process.env.ICP_DEV_API || 'http://127.0.0.1:3000', changeOrigin: true },
     },

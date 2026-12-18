@@ -28,6 +28,7 @@ watchEffect(() => {
     route.params.section ||
     {
       account: 'account',
+      downloads: 'downloads',
       invite: 'invite',
       login: 'login',
       'platform-apps': 'apps',

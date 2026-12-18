@@ -7,7 +7,7 @@ export class ApiError extends Error {
     super(code)
   }
 }
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function requestResponse(path: string, options: RequestInit): Promise<Response> {
   let response: Response
   try {
     response = await fetch(root + path, {
@@ -33,6 +33,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     }
     throw new ApiError(response.status, data.code || 'HTTP_' + response.status)
   }
+  return response
+}
+export async function getFile(path: string, signal: AbortSignal): Promise<Blob> {
+  const response = await requestResponse(path, { signal, redirect: 'error' })
+  return response.blob()
+}
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await requestResponse(path, options)
   if (response.status === 204) return undefined as T
   const body = await response.text()
   return body ? (JSON.parse(body) as T) : (undefined as T)

@@ -28,9 +28,20 @@ def workflow(browser, locale):
         scope.get_by_test_id("locale").select_option(lang)
         expect(page.locator("html")).to_have_attribute("lang", lang)
 
+    picker = page.get_by_test_id("workspace")
+    menu = page.get_by_role("menu")
+
+    def open_workspaces():
+        picker.click()
+        expect(menu).to_be_in_viewport(ratio=1)
+        trigger = picker.bounding_box()
+        assert menu.bounding_box()["y"] >= trigger["y"] + trigger["height"]
+
     def choose_workspace(tenant_id):
-        page.get_by_test_id("workspace").select_option(tenant_id)
+        open_workspaces()
+        page.get_by_test_id("workspace-option-" + tenant_id).click()
         page.wait_for_url(f"**/t/{tenant_id}/**")
+        expect(menu).to_be_hidden()
 
     try:
         page.goto(base_url() + "/invite/" + a["inviteToken"])
@@ -46,6 +57,7 @@ def workflow(browser, locale):
         page.get_by_test_id("auth-submit").click()
         page.get_by_test_id("invite-accept").click()
         page.wait_for_url(f"**/t/{aid}/**")
+        expect(picker).to_be_disabled()
 
         page.goto(base_url() + "/invite/" + b["inviteToken"])
         page.get_by_test_id("invite-accept").click()
@@ -65,6 +77,9 @@ def workflow(browser, locale):
         expect(toggle).to_have_attribute("aria-expanded", "false")
         page.reload()
         expect(toggle).to_have_attribute("aria-expanded", "false")
+        open_workspaces()
+        page.keyboard.press("Escape")
+        expect(menu).to_be_hidden()
         member_link = page.get_by_role("navigation").get_by_role("link", name=member_label, exact=True)
         expect(member_link).to_be_visible()
         page.set_viewport_size({"width": 375, "height": 812})
@@ -72,6 +87,11 @@ def workflow(browser, locale):
         expect(member_link).not_to_be_visible()
         opener.click()
         expect(member_link).to_be_visible()
+        open_workspaces()
+        expect(page.get_by_test_id("workspace-option-" + aid)).to_have_attribute("aria-current", "true")
+        page.keyboard.press("Escape")
+        expect(menu).to_be_hidden()
+        expect(picker).to_be_focused()
         page.keyboard.press("Escape")
         expect(opener).to_be_focused()
         expect(member_link).not_to_be_visible()

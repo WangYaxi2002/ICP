@@ -18,9 +18,32 @@ def login(page, username, secret, destination):
     page.wait_for_url(destination)
 
 
+def check_empty_ledger(page, tenant_id):
+    # A direct visit must work without first loading an admin page's dialog styles.
+    page.goto(base_url() + f"/t/{tenant_id}/ledger")
+    page.get_by_test_id("ledger-tab-projects").click()
+    page.get_by_test_id("ledger-dict-new").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_test_id("ledger-dict-name")).to_be_in_viewport()
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+
+    page.get_by_test_id("ledger-entry-new").click()
+    expect(dialog.get_by_test_id("ledger-entry-amount")).to_be_in_viewport()
+    expect(dialog.get_by_test_id("ledger-entry-save")).to_be_disabled()
+    dialog.get_by_role("button", name="创建账户").click()
+    expect(dialog.get_by_test_id("ledger-dict-name")).to_be_in_viewport()
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(1)
+    expect(dialog.get_by_test_id("ledger-entry-amount")).to_be_in_viewport()
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+
+
 def new_dictionary(page, name, value=None, kind=None):
     page.get_by_test_id("ledger-dict-new").click()
     form = page.get_by_role("dialog")
+    expect(form.get_by_test_id("ledger-dict-name")).to_be_in_viewport()
     form.get_by_test_id("ledger-dict-name").fill(name)
     if value is not None:
         form.get_by_test_id("ledger-dict-amount").fill(value)
@@ -35,6 +58,7 @@ def new_entry(
 ):
     page.get_by_test_id("ledger-entry-new").click()
     form = page.get_by_role("dialog")
+    expect(form.get_by_test_id("ledger-entry-amount")).to_be_in_viewport()
     form.get_by_test_id("ledger-entry-type").select_option(kind)
     form.get_by_test_id("ledger-entry-amount").fill(amount)
     form.get_by_test_id("ledger-entry-account").select_option(label=source)
@@ -76,6 +100,7 @@ def main():
                 page.set_default_timeout(15000)
                 page.on("pageerror", lambda exc: errors.append(str(exc)))
             login(admin, company.owner.username, company.owner.secret, "**/t/**")
+            check_empty_ledger(admin, company.id)
             admin.goto(base_url() + f"/t/{company.id}/members")
             admin.get_by_test_id("admin-create").click()
             form = admin.get_by_role("dialog")

@@ -218,7 +218,8 @@ def run(browser, origin):
     page.get_by_test_id("game-back").click()
     with page.expect_request(lambda r: r.url.endswith("/rooms") and r.method == "POST"):
         page.get_by_test_id("game-create").click()
-    page.get_by_test_id("workspace").select_option(SECOND_TENANT)
+    page.get_by_test_id("workspace").click()
+    page.get_by_test_id("workspace-option-" + SECOND_TENANT).click()
     page.wait_for_url("**/t/" + SECOND_TENANT + "/overview")
     with page.expect_response(lambda r: r.url.endswith("/rooms") and r.request.method == "POST"):
         api.create.fulfill(json=api.room(WORD))

@@ -477,7 +477,8 @@ button {
   height: 33px;
 }
 .workspace-select {
-  position: relative;
+  width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -485,6 +486,20 @@ button {
   border-radius: 10px;
   background: #ffffff0b;
   padding: 11px 10px;
+  text-align: start;
+  line-height: normal;
+  color: #c6cede;
+}
+.workspace-select:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.workspace-select:enabled:hover,
+.workspace-select[aria-expanded='true'] {
+  border-color: #7383a3;
+}
+.workspace-select:focus-visible {
+  outline-color: #a5acff;
 }
 .workspace-symbol {
   display: grid;
@@ -495,7 +510,7 @@ button {
   background: #434b70;
   border-radius: 8px;
 }
-.workspace-select > div {
+.workspace-label {
   flex: 1;
   min-width: 0;
 }
@@ -516,15 +531,35 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.workspace-select select {
-  position: absolute;
-  inset: 0;
+.workspace-menu.el-popper {
+  --el-bg-color-overlay: #24314d;
+  --el-border-color-light: #44506a;
+  --el-text-color-regular: #dce3f2;
+  --el-dropdown-menuItem-hover-fill: #3c4969;
+  --el-dropdown-menuItem-hover-color: white;
   width: 100%;
-  height: 100%;
-  opacity: 0;
+  border-radius: 10px;
+  overflow: hidden;
 }
-.workspace-select:focus-within {
-  outline: 2px solid #a5acff;
+.workspace-menu .el-dropdown-menu {
+  padding: 5px;
+}
+.workspace-menu .el-dropdown-menu__item {
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  padding: 9px 10px;
+  border-radius: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workspace-menu [aria-current='true'] {
+  font-weight: 600;
+  color: #bcc6ff;
+}
+.workspace-menu svg {
+  flex: none;
 }
 .side-nav {
   overflow: auto;
@@ -824,9 +859,6 @@ html {
   outline-offset: -2px;
   outline-color: #bac9ff;
 }
-.workspace-select:hover {
-  border-color: #7383a3;
-}
 @media (min-width: 761px) {
   .compact {
     --rail-width: 76px;
@@ -835,7 +867,7 @@ html {
     justify-content: center;
   }
   .compact .brand strong,
-  .compact .workspace-select > div,
+  .compact .workspace-label,
   .compact .workspace-select > svg,
   .compact .side-nav a span,
   .compact .nav-heading,
@@ -847,6 +879,9 @@ html {
   .compact .workspace-select {
     padding: 7px;
     justify-content: center;
+  }
+  .compact .workspace-menu {
+    width: 202px;
   }
   .compact .side-nav a {
     justify-content: center;

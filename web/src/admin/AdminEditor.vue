@@ -2,7 +2,6 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElDialog } from 'element-plus'
-import 'element-plus/es/components/dialog/style/css'
 import { Check, Copy, Eye, EyeOff, KeyRound, Link2, LoaderCircle, X } from 'lucide-vue-next'
 import LanguageSelect from '../components/LanguageSelect.vue'
 import { api, ApiError, errorText, send } from '../api'

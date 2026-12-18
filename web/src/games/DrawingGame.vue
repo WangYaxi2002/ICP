@@ -1,7 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Eraser, Palette, RefreshCw, Send, SkipForward, Trophy, Undo2 } from 'lucide-vue-next'
+import {
+  Eraser,
+  Palette,
+  RefreshCw,
+  Send,
+  SkipForward,
+  Timer,
+  Trophy,
+  Undo2,
+} from 'lucide-vue-next'
+import GameConfirm from './GameConfirm.vue'
 import type { GameRoom } from './model'
 import './boards/boards.css'
 type XY = [number, number]
@@ -25,13 +35,20 @@ interface Drawing {
   reason?: string
   history?: { turnNumber: number; artist: string; word: string; wordEn?: string; reason: string }[]
 }
-const props = defineProps<{ room: GameRoom; meId: string; busy: boolean }>()
-const emit = defineEmits<{ act: [action: string, payload?: Record<string, unknown>] }>()
+const props = defineProps<{ room: GameRoom; meId: string; busy: boolean; error?: string }>()
+const emit = defineEmits<{
+  act: [action: string, payload?: Record<string, unknown>, done?: (ok: boolean) => void]
+}>()
 const { t, locale } = useI18n()
 const state = computed(() => props.room.state as unknown as Drawing)
 const english = computed(() => locale.value.startsWith('en'))
 const artist = computed(() => state.value.artist === props.meId)
 const painting = computed(() => artist.value && props.room.phase === 'DRAW')
+const canSkip = computed(
+  () =>
+    ['DRAW', 'PICK'].includes(props.room.phase) &&
+    (artist.value || props.room.hostId === props.meId),
+)
 const canGuess = computed(
   () =>
     props.room.myRole === 'PLAYER' &&
@@ -46,14 +63,39 @@ const prompt = ref(''),
   color = ref('#25314A'),
   width = ref(6)
 const colors = ['#25314A', '#E75D64', '#EBA426', '#17866B', '#3672C9', '#8764C9']
+const now = ref(Date.now())
+const timer = window.setInterval(() => (now.value = Date.now()), 1000)
+onUnmounted(() => window.clearInterval(timer))
+const seconds = computed(() => {
+  if (!props.room.deadlineAt) return null
+  return Math.max(0, Math.ceil((Date.parse(props.room.deadlineAt) - now.value) / 1000))
+})
+const confirm = ref<'clear' | 'skip' | null>(null)
+const confirmFailed = ref(false)
+watch(confirm, () => (confirmFailed.value = false))
+const pending = ref<Stroke[]>([])
 const pointer = ref<number | null>(null),
   path = ref<XY[]>([]),
   svg = ref<SVGSVGElement>()
+const canEdit = computed(
+  () =>
+    painting.value &&
+    !props.busy &&
+    !pending.value.length &&
+    pointer.value === null &&
+    !!state.value.strokes?.length,
+)
 watch([() => props.room.id, () => props.room.phaseSeq], () => {
+  now.value = Date.now()
   prompt.value = ''
   guess.value = ''
   pointer.value = null
   path.value = []
+  pending.value = []
+  confirm.value = null
+})
+watch(canSkip, (allowed) => {
+  if (!allowed && confirm.value === 'skip') confirm.value = null
 })
 function act(action: string, payload?: Record<string, unknown>) {
   if (!props.busy) emit('act', action, payload)
@@ -67,7 +109,13 @@ function position(event: PointerEvent): XY {
   return [clamp((event.clientX - r.left) / r.width), clamp((event.clientY - r.top) / r.height)]
 }
 function start(event: PointerEvent) {
-  if (!painting.value || props.busy || pointer.value !== null || event.button !== 0 || !svg.value)
+  if (
+    !painting.value ||
+    (props.busy && !pending.value.length) ||
+    pointer.value !== null ||
+    event.button !== 0 ||
+    !svg.value
+  )
     return
   svg.value.setPointerCapture(event.pointerId)
   pointer.value = event.pointerId
@@ -86,30 +134,43 @@ function end(event: PointerEvent) {
   const points = [...path.value, position(event)].slice(0, 256)
   pointer.value = null
   path.value = []
-  if (painting.value) act('stroke', { points, color: color.value, width: width.value })
+  if (!painting.value) return
+  pending.value.push({ points, color: color.value, width: width.value })
+  if (pending.value.length === 1) sendStroke()
+}
+// Keep drawing locally during a slow request, but publish strokes in order.
+function sendStroke() {
+  const stroke = pending.value[0]
+  emit('act', 'stroke', { ...stroke }, async () => {
+    await nextTick()
+    if (pending.value[0] !== stroke) return // A new turn discarded the old queue.
+    pending.value.shift()
+    if (pending.value.length) sendStroke()
+  })
 }
 function cancel(event: PointerEvent) {
   if (pointer.value !== event.pointerId) return
   pointer.value = null
   path.value = []
 }
+function validWord(value: string) {
+  return /[\p{L}\p{N}\p{M}]/u.test(value.normalize('NFKC')) && !/\p{Cc}/u.test(value.trim())
+}
 function submitGuess() {
   const text = guess.value.trim()
-  if (text && canGuess.value && !props.busy) {
-    act('guess', { text })
-    guess.value = ''
+  if (validWord(text) && canGuess.value && !props.busy) {
+    emit('act', 'guess', { text }, (ok) => {
+      if (ok && guess.value.trim() === text) guess.value = ''
+    })
   }
 }
-const clearConfirm = ref(false)
-watch(
-  () => props.room.phaseSeq,
-  () => {
-    clearConfirm.value = false
-  },
-)
-function clearCanvas() {
-  if (clearConfirm.value) act('clear')
-  clearConfirm.value = !clearConfirm.value
+function confirmAction() {
+  const action = confirm.value
+  if (!action || props.busy || !(action === 'clear' ? canEdit.value : canSkip.value)) return
+  emit('act', action, {}, (ok) => {
+    if (ok) confirm.value = null
+    else confirmFailed.value = true
+  })
 }
 </script>
 <template>
@@ -118,9 +179,26 @@ function clearCanvas() {
       <div class="board-head">
         <b>
           <Palette :size="18" />
-          {{ t('gamesBoards.canvas') }}
+          {{ t('gamesBoards.turnN', { n: state.turnNumber, total: state.totalTurns }) }}
         </b>
-        <span>{{ t('gamesBoards.turnN', { n: state.turnNumber, total: state.totalTurns }) }}</span>
+        <span
+          v-if="seconds !== null"
+          class="draw-timer"
+          role="timer"
+          :class="{ urgent: seconds <= 10 }"
+        >
+          <Timer :size="16" />
+          {{ Math.floor(seconds / 60) }}:{{ String(seconds % 60).padStart(2, '0') }}
+        </span>
+        <button
+          v-if="canSkip"
+          class="board-action"
+          :disabled="busy || pointer !== null"
+          @click="confirm = 'skip'"
+        >
+          <SkipForward :size="16" />
+          {{ t('gamesBoards.skip') }}
+        </button>
       </div>
       <div class="prompt-strip" v-if="state.word">
         <small>
@@ -128,8 +206,12 @@ function clearCanvas() {
         </small>
         <strong>{{ (english && state.wordEn) || state.word }}</strong>
       </div>
+      <div v-else-if="room.phase === 'DRAW'" class="prompt-strip">
+        {{ t('games.drawUi.drawing', { name: name(state.artist) }) }}
+      </div>
       <div v-if="room.phase === 'PICK' && artist" class="picker-block">
         <h3>{{ t('gamesBoards.chooseWord') }}</h3>
+        <small>{{ t('games.drawUi.autoChoose') }}</small>
         <div class="prompt-options">
           <button
             v-for="(c, index) in english && state.candidatesEn?.length
@@ -146,14 +228,20 @@ function clearCanvas() {
           <RefreshCw :size="15" />
           {{ t('gamesBoards.refresh') }}
         </button>
-        <form class="word-form" @submit.prevent="act('choose', { word: prompt.trim() })">
+        <form
+          class="word-form"
+          @submit.prevent="validWord(prompt) && act('choose', { word: prompt.trim() })"
+        >
           <input
             v-model="prompt"
             maxlength="32"
             :aria-label="t('gamesBoards.custom')"
             :placeholder="t('gamesBoards.custom')"
           />
-          <button :disabled="busy || !prompt.trim()">{{ t('gamesBoards.use') }}</button>
+          <button :disabled="busy || !validWord(prompt)">{{ t('gamesBoards.use') }}</button>
+          <small v-if="prompt.trim() && !validWord(prompt)" role="alert">{{
+            t('games.drawUi.invalid')
+          }}</small>
         </form>
       </div>
       <p v-else-if="room.phase === 'PICK'" class="match-status">
@@ -176,6 +264,7 @@ function clearCanvas() {
           <g
             v-for="(s, i) in state.strokes"
             :key="i"
+            v-memo="[s]"
             :stroke="s.color"
             :stroke-width="s.width"
             stroke-linecap="round"
@@ -196,6 +285,16 @@ function clearCanvas() {
             />
           </g>
           <polyline
+            v-for="(s, i) in pending"
+            :key="i"
+            :points="strokePoints(s.points)"
+            :stroke="s.color"
+            :stroke-width="s.width"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            fill="none"
+          />
+          <polyline
             v-if="path.length"
             :points="strokePoints(path)"
             :stroke="color"
@@ -214,29 +313,30 @@ function clearCanvas() {
             :key="c"
             :aria-label="t('gamesBoards.colorN', { n: i + 1 })"
             :aria-pressed="color === c"
+            :disabled="pointer !== null"
             :style="{ '--paint': c }"
             @click="color = c"
           />
         </div>
         <label>
           {{ t('gamesBoards.pen') }}
-          <input v-model.number="width" type="range" min="2" max="22" step="2" />
+          <input
+            v-model.number="width"
+            type="range"
+            min="2"
+            max="22"
+            step="2"
+            :disabled="pointer !== null"
+          />
+          <output>{{ width }}</output>
         </label>
-        <button
-          class="board-action"
-          :disabled="busy || !state.strokes?.length"
-          @click="act('undo')"
-        >
+        <button class="board-action" :disabled="!canEdit" @click="act('undo')">
           <Undo2 :size="16" />
           {{ t('gamesBoards.undo') }}
         </button>
-        <button
-          class="board-action"
-          :disabled="busy || !state.strokes?.length"
-          @click="clearCanvas"
-        >
+        <button class="board-action" :disabled="!canEdit" @click="confirm = 'clear'">
           <Eraser :size="16" />
-          {{ t(clearConfirm ? 'gamesBoards.confirmClear' : 'gamesBoards.clear') }}
+          {{ t('gamesBoards.clear') }}
         </button>
       </div>
       <form v-if="canGuess" class="word-form" @submit.prevent="submitGuess">
@@ -246,10 +346,13 @@ function clearCanvas() {
           :aria-label="t('gamesBoards.guess')"
           :placeholder="t('gamesBoards.guess')"
         />
-        <button :disabled="busy || !guess.trim()">
+        <button :disabled="busy || !validWord(guess)">
           <Send :size="15" />
           {{ t('gamesBoards.send') }}
         </button>
+        <small v-if="guess.trim() && !validWord(guess)" role="alert">{{
+          t('games.drawUi.invalid')
+        }}</small>
       </form>
       <p v-else-if="state.solved?.includes(meId) && room.phase === 'DRAW'" class="match-status">
         {{ t('gamesBoards.solved') }}
@@ -262,9 +365,18 @@ function clearCanvas() {
       </p>
     </div>
     <aside class="play-details">
+      <div v-if="state.messages?.length" class="recent-guesses">
+        <h3>{{ t('gamesBoards.guesses') }}</h3>
+        <ul class="guess-feed" aria-live="polite">
+          <li v-for="(m, i) in state.messages.slice(-12).reverse()" :key="i">
+            <b>{{ name(m.player) }}</b>
+            {{ m.correct ? t('gamesBoards.hit') : m.text || t('games.drawUi.missed') }}
+          </li>
+        </ul>
+      </div>
       <h3>
         <Trophy :size="16" />
-        {{ t('gamesBoards.scores') }}
+        {{ t(room.phase === 'FINISHED' ? 'games.drawUi.finalScore' : 'gamesBoards.scores') }}
       </h3>
       <ol class="scoreboard">
         <li v-for="(s, i) in state.scores" :key="s.player">
@@ -276,24 +388,6 @@ function clearCanvas() {
           <strong>{{ s.score }}</strong>
         </li>
       </ol>
-      <template v-if="state.messages?.length">
-        <h3>{{ t('gamesBoards.guesses') }}</h3>
-        <ul class="guess-feed">
-          <li v-for="(m, i) in state.messages.slice(-12)" :key="i">
-            <b>{{ name(m.player) }}</b>
-            {{ m.correct ? t('gamesBoards.hit') : m.text }}
-          </li>
-        </ul>
-      </template>
-      <button
-        v-if="['DRAW', 'PICK'].includes(room.phase) && (artist || room.hostId === meId)"
-        class="board-action"
-        :disabled="busy"
-        @click="act('skip')"
-      >
-        <SkipForward :size="16" />
-        {{ t('gamesBoards.skip') }}
-      </button>
       <details v-if="state.history?.length">
         <summary>{{ t('gamesBoards.roundHistory') }}</summary>
         <ol class="round-history">
@@ -303,5 +397,89 @@ function clearCanvas() {
         </ol>
       </details>
     </aside>
+    <GameConfirm
+      v-if="confirm"
+      :title="t(confirm === 'clear' ? 'gamesBoards.clear' : 'gamesBoards.skip')"
+      :confirm-label="t(confirm === 'clear' ? 'gamesBoards.confirmClear' : 'gamesBoards.skip')"
+      :busy="busy"
+      :error="confirmFailed ? error : ''"
+      @cancel="confirm = null"
+      @confirm="confirmAction"
+    >
+      <p>{{ t(confirm === 'clear' ? 'games.drawUi.clearHint' : 'games.drawUi.skipHint') }}</p>
+    </GameConfirm>
   </section>
 </template>
+
+<style scoped>
+.board-head {
+  flex-wrap: wrap;
+}
+.board-head .draw-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.picker-block .word-form {
+  margin-top: 0;
+}
+.prompt-options button {
+  flex: 1 1 auto;
+}
+.board-head .urgent,
+.word-form small {
+  color: #a23523;
+}
+.word-form small {
+  flex-basis: 100%;
+}
+.recent-guesses {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.guess-feed {
+  margin-top: 8px;
+}
+.swatches button {
+  width: 34px;
+  height: 36px;
+}
+.swatches button::after {
+  width: 22px;
+  height: 22px;
+  margin: auto;
+}
+.drawing-tools output {
+  width: 2ch;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .board-head {
+    font-size: 0.875rem;
+  }
+  .drawing-tools {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .swatches,
+  .drawing-tools label {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+  .drawing-tools input {
+    flex: 1;
+    height: 36px;
+  }
+  .board-action,
+  .word-form button {
+    min-height: 42px;
+  }
+}
+@media (max-width: 360px) {
+  .board-head b svg {
+    display: none;
+  }
+}
+</style>

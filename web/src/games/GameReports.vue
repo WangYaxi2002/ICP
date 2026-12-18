@@ -5,7 +5,8 @@ import { Medal } from 'lucide-vue-next'
 import type { GameReport } from './model'
 import GomokuReplay from './GomokuReplay.vue'
 import { useGameCatalog } from './useGameCatalog'
-const props = defineProps<{ reports: GameReport[] }>()
+const props = defineProps<{ reports: GameReport[]; loading: boolean; error: string }>()
+defineEmits<{ retry: [] }>()
 const { t, locale } = useI18n()
 const { gameName, enabled } = useGameCatalog()
 const visibleReports = computed(() => props.reports.filter((r) => enabled(r.game)))
@@ -35,8 +36,12 @@ const formatDate = computed(
 )
 </script>
 <template>
-  <p v-if="!visibleReports.length" class="game-small game-report-empty">
-    {{ t('games.noReports') }}
+  <div v-if="error" role="alert" class="notice error">
+    {{ error }}
+    <button class="text-button" @click="$emit('retry')">{{ t('general.retry') }}</button>
+  </div>
+  <p v-else-if="!visibleReports.length" class="game-small game-report-empty" role="status">
+    {{ t(loading ? 'general.loading' : 'games.noReports') }}
   </p>
   <article v-for="r in visibleReports" :key="r.id" class="game-report-entry">
     <header class="game-result-line">

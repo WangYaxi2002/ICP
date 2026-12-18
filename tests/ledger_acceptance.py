@@ -427,7 +427,11 @@ def main():
     legacy = b.owner.client.role(b.id, "Legacy reader", [READ])
     writer.client.accept(b.owner.client.invite(b.id, legacy["id"]))
     writer.client.switch(b.id)
-    assert READ in codes(writer, b) and WRITE not in codes(writer, b)
+    assert codes(writer, b) == {READ}
+    inherited = next(
+        m for m in b.owner.client.call("GET", b.base + "/members") if m["accountId"] == writer.id
+    )
+    assert not inherited["appsExplicit"] and inherited["appPermissionCodes"] == [READ]
     assert not writer.client.call("GET", b.ledger + "/accounts")
     writer.client.denied(
         "POST", b.ledger + "/accounts", {"name": "Forbidden", "openingBalance": 1}
@@ -449,7 +453,7 @@ def main():
     )
     writer.client.switch(a.id)
     role_read = a.owner.client.role(
-        a.id, "Ledger role", [READ, WRITE, GAMES, "icp:audit:read"]
+        a.id, "Ledger role", [READ, WRITE, GAMES, WEIGHT, "icp:audit:read"]
     )
     own.call(
         "PUT",
@@ -480,8 +484,12 @@ def main():
     own.call("PUT", path + "/members/" + writer.id, {"appPermissionCodes": []})
     assert {app["code"] for app in writer.client.call("GET", "/apps/catalog")} == set()
     writer.client.denied("GET", a.ledger + "/accounts")
+    own.call("PUT", path + "/members/" + writer.id, {"appPermissionCodes": [WEIGHT]})
+    assert {app["code"] for app in writer.client.call("GET", "/apps/catalog")} == {"weight"}
+    assert writer.client.call("GET", "/weight")["entries"] == []
     writer.client.switch(b.id)
-    assert READ in codes(writer, b) and WEIGHT in codes(writer, b)
+    assert codes(writer, b) == {READ}
+    writer.client.denied("GET", "/weight", statuses=(403,))
     assert writer.client.call("GET", b.ledger + "/stats")["income"] == 0
     print(
         "PASS  Explicit grants replace app roles, regular permissions remain, cross-enterprise isolation, immediate read-only and empty grants"

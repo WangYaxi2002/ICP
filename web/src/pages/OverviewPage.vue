@@ -23,7 +23,7 @@ import {
   UsersRound,
 } from 'lucide-vue-next'
 import { api, errorText } from '../api'
-import { catalogName, launchPermission, type AppItem } from '../apps/catalog'
+import { catalogName, type AppItem } from '../apps/catalog'
 import { useSession } from '../session'
 import gamesArt from './overview-art/games.svg?no-inline'
 import weightArt from './overview-art/weight.svg?no-inline'
@@ -75,15 +75,10 @@ const menuRoutes = computed(
         .map((menu) => menu.route),
     ),
 )
-const apps = computed(() =>
-  session.apps.filter((app) => {
-    if (!app.enabled) return false
-    if (app.code === 'weight') return !enterprise.value || !!access.value
-    return (
-      !!access.value && session.can(launchPermission[app.code]) && menuRoutes.value.has(app.code)
-    )
-  }),
-)
+const apps = computed(() => {
+  if (enterprise.value) return access.value ? session.workspaceApps : []
+  return session.apps.filter((app) => app.enabled && app.code === 'weight')
+})
 const management = computed(() => {
   const seen = new Set<string>()
   return (access.value?.menus || []).flatMap((menu) => {

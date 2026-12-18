@@ -3,6 +3,8 @@ import { getPreference, savePreference } from '../preferences'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { ElDropdown, ElDropdownItem, ElDropdownMenu, type DropdownInstance } from 'element-plus'
+import 'element-plus/es/components/dropdown/style/css'
 import {
   LayoutDashboard,
   LayoutGrid,
@@ -18,6 +20,7 @@ import {
   KeyRound,
   MailPlus,
   LogOut,
+  Check,
   ChevronsUpDown,
   ChevronRight,
   Menu as MenuIcon,
@@ -32,7 +35,7 @@ import Brand from '../components/Brand.vue'
 import LanguageSelect from '../components/LanguageSelect.vue'
 import { useSession } from '../session'
 import { homePath } from '../router'
-import { catalogName, launchPermission } from '../apps/catalog'
+import { catalogName } from '../apps/catalog'
 import { errorText } from '../api'
 const { t, locale } = useI18n(),
   route = useRoute(),
@@ -45,6 +48,8 @@ const mobile = window.matchMedia('(max-width: 760px)')
 const compact = ref(getPreference('icp.sidebar') === 'compact')
 const opener = ref<HTMLButtonElement>()
 const closer = ref<HTMLButtonElement>()
+const workspacePicker = ref<DropdownInstance>()
+const workspaceOpen = ref(false)
 const toggleText = computed(() => t(compact.value ? 'shell.expand' : 'shell.collapse'))
 function toggleSidebar() {
   compact.value = !compact.value
@@ -56,6 +61,7 @@ async function openDrawer() {
   closer.value?.focus()
 }
 async function closeDrawer() {
+  if (workspaceOpen.value) workspacePicker.value?.handleClose()
   if (!expanded.value) return
   expanded.value = false
   await nextTick()
@@ -66,7 +72,13 @@ const platform = computed(
   () => route.path.startsWith('/p/') || (!scope.value && s.me?.platformAdmin),
 )
 const workspace = computed(() => (platform.value ? 'platform' : scope.value || s.activeTenantId))
-const currentTenant = computed(() => s.me?.memberships.find((m) => m.tenantId === workspace.value))
+const workspaces = computed(() => {
+  const items = s.me?.memberships.map((m) => ({ id: m.tenantId, name: m.tenantName })) || []
+  if (s.me?.platformAdmin) items.unshift({ id: 'platform', name: t('shell.platform') })
+  return items
+})
+const workspaceName = computed(() => workspaces.value.find((w) => w.id === workspace.value)?.name)
+const canSwitch = computed(() => workspaces.value.some((w) => w.id !== workspace.value))
 const icons: Record<string, Component> = {
   overview: LayoutDashboard,
   apps: LayoutGrid,
@@ -117,25 +129,18 @@ const navigation = computed<Entry[]>(() => {
   return items
 })
 const inEnterprise = computed(() => !platform.value && !!workspace.value)
+const visibleApps = computed(() => (inEnterprise.value ? s.workspaceApps : s.apps))
 const appLinks = computed(() =>
-  s.apps
-    .filter(
-      (app) =>
-        app.code === 'weight' ||
-        !inEnterprise.value ||
-        (s.can(launchPermission[app.code]) &&
-          s.access?.menus.some((menu) => menu.route === app.code)),
-    )
-    .map((app) => ({
-      code: app.code,
-      name: catalogName(app, locale.value),
-      path:
-        app.code !== 'weight' && inEnterprise.value
-          ? '/t/' + workspace.value + '/' + app.code
-          : '/apps/' + app.code,
-    })),
+  visibleApps.value.map((app) => ({
+    code: app.code,
+    name: catalogName(app, locale.value),
+    path:
+      app.code !== 'weight' && inEnterprise.value
+        ? '/t/' + workspace.value + '/' + app.code
+        : '/apps/' + app.code,
+  })),
 )
-const currentApp = computed(() => s.apps.find((app) => app.code === route.meta.app))
+const currentApp = computed(() => visibleApps.value.find((app) => app.code === route.meta.app))
 // A different membership may grant an app which the currently selected one does not.
 const choosingWorkspace = computed(
   () =>
@@ -178,9 +183,8 @@ watch(
     drawerError.value = null
   },
 )
-async function change(event: Event) {
-  const control = event.target as HTMLSelectElement,
-    id = control.value
+async function changeWorkspace(id: string) {
+  if (switching.value || id === workspace.value) return
   switching.value = true
   try {
     drawerError.value = null
@@ -189,7 +193,6 @@ async function change(event: Event) {
   } catch (e) {
     closeDrawer()
     drawerError.value = e
-    control.value = workspace.value
   } finally {
     switching.value = false
   }
@@ -205,7 +208,11 @@ async function signout() {
 }
 </script>
 <template>
-  <div class="app-shell" :class="{ compact }" @keydown.esc="closeDrawer">
+  <div
+    class="app-shell"
+    :class="{ compact }"
+    @keydown.esc="workspaceOpen ? workspacePicker?.handleClose() : closeDrawer()"
+  >
     <button
       v-if="expanded"
       class="scrim"
@@ -225,30 +232,50 @@ async function signout() {
           <X :size="18" />
         </button>
       </div>
-      <div
-        class="workspace-select"
-        v-if="!s.me?.mustChangePassword && (s.me?.platformAdmin || s.me?.memberships.length)"
+      <ElDropdown
+        v-if="!s.me?.mustChangePassword && workspaces.length"
+        ref="workspacePicker"
+        trigger="click"
+        placement="bottom-start"
+        popper-class="workspace-menu"
+        max-height="clamp(72px, 100dvh - 176px, 320px)"
+        :show-arrow="false"
+        :teleported="false"
+        :disabled="!canSwitch || switching"
+        @visible-change="workspaceOpen = $event"
+        @command="changeWorkspace"
       >
-        <span class="workspace-symbol"><WorkspaceIcon :size="20" /></span>
-        <div>
-          <small>{{ t('shell.workspace') }}</small>
-          <strong>{{ platform ? t('shell.platform') : currentTenant?.tenantName }}</strong>
-        </div>
-        <ChevronsUpDown :size="14" />
-        <select
+        <button
+          type="button"
+          class="workspace-select"
           data-testid="workspace"
-          :aria-label="t('shell.workspace')"
-          :value="workspace"
-          :title="platform ? t('shell.platform') : currentTenant?.tenantName"
-          :disabled="switching"
-          @change="change"
+          :aria-label="[t('shell.workspace'), workspaceName].join(' ')"
+          :title="workspaceName"
+          :disabled="!canSwitch"
+          :aria-disabled="switching || undefined"
         >
-          <option v-if="s.me?.platformAdmin" value="platform">{{ t('shell.platform') }}</option>
-          <option v-for="m in s.me?.memberships" :key="m.tenantId" :value="m.tenantId">
-            {{ m.tenantName }}
-          </option>
-        </select>
-      </div>
+          <span class="workspace-symbol"><WorkspaceIcon :size="20" /></span>
+          <span class="workspace-label">
+            <small>{{ t('shell.workspace') }}</small>
+            <strong v-if="workspaceName">{{ workspaceName }}</strong>
+          </span>
+          <ChevronsUpDown v-if="canSwitch" :size="14" />
+        </button>
+        <template #dropdown>
+          <ElDropdownMenu>
+            <ElDropdownItem
+              v-for="item in workspaces"
+              :key="item.id"
+              :command="item.id"
+              :data-testid="'workspace-option-' + item.id"
+              :aria-current="item.id === workspace"
+            >
+              <span>{{ item.name }}</span>
+              <Check v-if="item.id === workspace" :size="16" aria-hidden="true" />
+            </ElDropdownItem>
+          </ElDropdownMenu>
+        </template>
+      </ElDropdown>
       <nav class="side-nav" :aria-label="t('shell.navigation')">
         <p v-if="navigation.length" class="nav-heading">{{ t('shell.navigation') }}</p>
         <template v-for="entry in navigation" :key="entry.id + '-' + entry.path + '-' + entry.name">
@@ -335,7 +362,7 @@ async function signout() {
             class="crumb-root"
             :to="platform ? '/p/overview' : workspace ? '/t/' + workspace + '/overview' : '/workspaces'"
           >
-            {{ platform ? t('shell.platform') : currentTenant?.tenantName || t('shell.workspace') }}
+            {{ workspaceName || t('shell.workspace') }}
           </RouterLink>
           <ChevronRight :size="13" />
           <strong>{{ activeName }}</strong>

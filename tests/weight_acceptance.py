@@ -25,6 +25,7 @@ def near(actual, expected, tolerance=0.011):
 
 def main():
     team = EnterprisePlayers.create(game_access=False)
+    team.set_player_permissions(["weight:journal:use"])
     alice, bob = team.owner, team.recruit("weight")
     initial = dashboard(alice)
     assert initial["entries"] == [] and initial["stats"]["totalCount"] == 0

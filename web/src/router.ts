@@ -21,7 +21,8 @@ export const router = createRouter({
         }
       }
     }
-    if (to.path !== from.path) return { top: 0 }
+    if (to.path !== from.path || (to.name === 'tenant-games' && to.query.room !== from.query.room))
+      return { top: 0 }
   },
   routes: [
     { path: '/', name: 'home', component: () => import('./pages/HomePage.vue') },
@@ -147,5 +148,5 @@ router.beforeEach(async (to: RouteLocationNormalized, from) => {
       )
         return '/t/' + tenant + '/overview'
     }
-  } else if (refreshCatalog) await s.loadApps()
+  } else if (refreshCatalog) await s.refreshWorkspace()
 })

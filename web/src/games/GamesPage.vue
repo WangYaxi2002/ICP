@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import './messages'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { ElDialog } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
@@ -18,10 +19,13 @@ import {
   RefreshCw,
   Settings2,
   UsersRound,
+  X,
 } from 'lucide-vue-next'
 import { api, ApiError, errorText, send } from '../api'
 import { useSession } from '../session'
 import GameArt from './GameArt.vue'
+import GameConfirm from './GameConfirm.vue'
+import DrawingSettings from './DrawingSettings.vue'
 import { useGameCatalog } from './useGameCatalog'
 import WordGames from './WordGames.vue'
 import GameReports from './GameReports.vue'
@@ -55,6 +59,11 @@ const selected = ref<GameKind | null>(null),
   newName = ref(''),
   roomCode = ref(''),
   role = ref<RoomRole>('PLAYER')
+const codeInput = ref<HTMLInputElement>()
+const linkInput = ref<HTMLInputElement>()
+const roomFilter = ref('all')
+const loadingReports = ref(false)
+const reportError = ref<unknown>(null)
 const copied = ref(false),
   showLink = ref(false),
   showHistory = ref(false),
@@ -85,21 +94,70 @@ watch(
   { immediate: true },
 )
 const visibleRooms = computed(() => rooms.value.filter((r) => enabled(r.game)))
-const listing = computed(() => {
-  const current = room.value || visibleRooms.value.find((r) => r.id === roomId.value)
-  return current && enabled(current.game) ? current : null
-})
+const filteredRooms = computed(() =>
+  visibleRooms.value.filter((r) => {
+    if (roomFilter.value === 'mine') return !!r.myRole
+    if (roomFilter.value === 'open') return r.status === 'WAITING' && countPlayers(r) < r.maxPlayers
+    return true
+  }),
+)
+const listing = computed(() => (room.value && enabled(room.value.game) ? room.value : null))
+const defaultName = computed(() =>
+  selected.value
+    ? Array.from(t('games.defaultName', { name: gameName(selected.value) }))
+        .slice(0, 80)
+        .join('')
+    : '',
+)
 const joined = computed(() => !!room.value?.myRole)
 const isHost = computed(() => joined.value && room.value?.hostId === meId.value)
 const roles = computed(() => (listing.value ? roomRoles(listing.value, meId.value) : []))
 const players = computed(() => (room.value ? countPlayers(room.value) : 0))
+const offlinePlayers = computed(
+  () => room.value?.members.filter((m) => m.role === 'PLAYER' && !m.online) ?? [],
+)
+const pendingSeat = computed(() => joined.value && role.value !== room.value?.myRole)
+const seatsHint = computed(() => {
+  const current = room.value
+  if (!current) return ''
+  if (pendingSeat.value) return t('games.pendingSeat')
+  if (players.value < current.minPlayers)
+    return t('games.needPlayers', current.minPlayers - players.value)
+  if (offlinePlayers.value.length)
+    return t('games.waitOnline', { names: offlinePlayers.value.map((p) => p.name).join(', ') })
+  return t(isHost.value ? 'games.ready' : 'games.waitHost')
+})
 const canStart = computed(
   () =>
     room.value?.status === 'WAITING' &&
     isHost.value &&
+    !pendingSeat.value &&
+    !offlinePlayers.value.length &&
     players.value >= room.value.minPlayers &&
     players.value <= room.value.maxPlayers,
 )
+const leaveHint = computed(() => {
+  const r = room.value
+  if (!r) return ''
+  if (r.members.length === 1) return t('games.leaveLast')
+  if (r.myRole === 'PLAYER' && r.status === 'RUNNING') {
+    if (r.game === 'GOMOKU') return t('games.leaveForfeit')
+    if (
+      (r.game === 'MIND_SYNC' && Array.isArray(r.state.players) && r.state.players.length === 2) ||
+      (r.game === 'WORD_CHAIN' && r.phase === 'CLUE_ENTRY' && !r.state.myCharacter)
+    )
+      return t('games.leaveEndsMatch')
+    if (
+      r.game === 'DRAW_GUESS' &&
+      r.state.artist === meId.value &&
+      ['PICK', 'DRAW'].includes(r.phase)
+    )
+      return t('games.leaveArtist')
+    return t('games.leavePlaying')
+  }
+  return t('games.leaveSeat', { role: t('games.roles.' + r.myRole) })
+})
+const actionMessage = computed(() => (actionError.value ? failure(actionError.value) : ''))
 const ranges: Record<GameKind, string> = {
   MIND_SYNC: '2–6',
   WORD_CHAIN: '2',
@@ -130,6 +188,12 @@ function clearPrivateData() {
   rooms.value = []
   reports.value = []
   reportRequest++
+  loadingReports.value = false
+  reportError.value = null
+  showHistory.value = false
+  showSettings.value = false
+  confirmLeave.value = false
+  showLink.value = false
 }
 function catalogDenied(e: unknown) {
   return e instanceof ApiError && ['APP_DISABLED', 'GAME_DISABLED'].includes(e.code)
@@ -145,6 +209,10 @@ async function readRoom(url: string, signal: AbortSignal) {
 function acceptRoom(next: GameRoom) {
   const previous = room.value
   room.value = next
+  if (!previous || previous.myRole !== next.myRole) updateRole(true)
+  if (previous?.phaseSeq !== next.phaseSeq) actionError.value = null
+  if (next.status !== 'WAITING' || !isHost.value) showSettings.value = false
+  if (!next.myRole || previous?.status !== next.status) confirmLeave.value = false
   if (showHistory.value && next.myRole && previous?.phaseSeq !== next.phaseSeq) void fetchReports()
 }
 async function refresh(force = false) {
@@ -223,6 +291,8 @@ async function refresh(force = false) {
 }
 async function fetchReports() {
   const seq = ++reportRequest
+  loadingReports.value = true
+  reportError.value = null
   lastReports = Date.now()
   const url = roomId.value
     ? base.value + '/' + encodeURIComponent(roomId.value) + '/reports'
@@ -232,7 +302,9 @@ async function fetchReports() {
     if (seq === reportRequest && showHistory.value)
       reports.value = data.filter((r) => enabled(r.game))
   } catch (e) {
-    if (seq === reportRequest && showHistory.value) actionError.value = e
+    if (seq === reportRequest && showHistory.value) reportError.value = e
+  } finally {
+    if (seq === reportRequest) loadingReports.value = false
   }
 }
 function toggleHistory() {
@@ -243,6 +315,7 @@ async function open(id: string) {
   await router.push({ path: route.path, query: id ? { room: id } : {} })
 }
 function goToCode() {
+  if (busy.value) return
   localError.value = ''
   actionError.value = null
   const value = roomCode.value.trim()
@@ -256,26 +329,26 @@ function goToCode() {
   }
   if (!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(id)) {
     localError.value = 'invalidRoom'
+    codeInput.value?.focus()
     return
   }
   void open(id)
 }
 function chooseGame(kind: GameKind) {
   selected.value = kind
-  localError.value = ''
   actionError.value = null
 }
 async function operation(fn: (isCurrent: () => boolean) => Promise<void>) {
-  if (busy.value || tenantId.value !== session.activeTenantId) return
+  if (busy.value || tenantId.value !== session.activeTenantId) return false
   stopPoll()
   const started = scope
   const isCurrent = () => started === scope
   busy.value = true
   actionError.value = null
-  localError.value = ''
   let updateCatalog = false
   try {
     await fn(isCurrent)
+    return isCurrent()
   } catch (e) {
     if (isCurrent()) {
       actionError.value = e
@@ -284,6 +357,7 @@ async function operation(fn: (isCurrent: () => boolean) => Promise<void>) {
         updateCatalog = true
       }
     }
+    return false
   } finally {
     if (isCurrent()) {
       busy.value = false
@@ -294,7 +368,7 @@ async function operation(fn: (isCurrent: () => boolean) => Promise<void>) {
 function create() {
   const game = selected.value
   if (!game || !enabled(game)) return
-  const name = newName.value.trim() || t('games.defaultName', { name: gameName(game) })
+  const name = newName.value.trim() || defaultName.value
   void operation(async (isCurrent) => {
     const data = await send<GameRoom>(base.value, 'POST', {
       game,
@@ -307,7 +381,7 @@ function create() {
 }
 function roomUpdate(path: string, method = 'POST', payload?: unknown) {
   const id = roomId.value
-  if (!listing.value || !enabled(listing.value.game)) return Promise.resolve()
+  if (!listing.value) return Promise.resolve(false)
   return operation(async (isCurrent) => {
     const data = await send<GameRoom>(
       base.value + '/' + encodeURIComponent(id) + path,
@@ -320,49 +394,77 @@ function roomUpdate(path: string, method = 'POST', payload?: unknown) {
     updateRole(true)
   })
 }
-function act(type: string, payload: Record<string, unknown> = {}) {
-  if (room.value)
-    void roomUpdate('/actions', 'POST', { type, payload, phaseSeq: room.value.phaseSeq })
+async function act(
+  type: string,
+  payload: Record<string, unknown> = {},
+  done?: (ok: boolean) => void,
+) {
+  const currentScope = scope
+  const ok =
+    !!room.value &&
+    (await roomUpdate('/actions', 'POST', { type, payload, phaseSeq: room.value.phaseSeq }))
+  if (scope === currentScope) done?.(ok)
+}
+function startGame() {
+  if (canStart.value) void roomUpdate('/start')
+}
+function closeDialog() {
+  if (busy.value) return
+  showSettings.value = false
+  confirmLeave.value = false
+  actionError.value = null
+  localError.value = ''
 }
 function updateSettings() {
   if (!editName.value.trim()) {
     localError.value = 'required'
     return
   }
-  const currentScope = scope
+  localError.value = ''
   void roomUpdate('', 'PATCH', {
     name: editName.value.trim(),
     settings:
       room.value?.game === 'DRAW_GUESS'
         ? { cycles: cycles.value, durationSeconds: duration.value }
         : room.value?.settings || {},
-  }).then(() => {
-    if (currentScope === scope && !actionError.value) showSettings.value = false
+  }).then((ok) => {
+    if (ok) showSettings.value = false
   })
 }
 function edit() {
   if (!room.value) return
-  showSettings.value = !showSettings.value
+  actionError.value = null
+  showSettings.value = true
   editName.value = room.value.name
   cycles.value = Number(room.value.settings.cycles) || 1
   duration.value = Number(room.value.settings.durationSeconds) || 90
 }
+function askToLeave() {
+  actionError.value = null
+  confirmLeave.value = true
+}
 function leave() {
   void operation(async (isCurrent) => {
     await send(base.value + '/' + encodeURIComponent(roomId.value) + '/leave', 'POST')
-    if (isCurrent()) await open('')
+    if (isCurrent()) await router.replace({ path: route.path })
   })
 }
 async function copyLink() {
+  const currentScope = scope
   try {
     await navigator.clipboard.writeText(roomLink.value)
+    if (scope !== currentScope) return
+    showLink.value = false
     copied.value = true
     window.clearTimeout(copyTimer)
     copyTimer = window.setTimeout(() => {
       copied.value = false
     }, 1800)
   } catch {
+    if (scope !== currentScope) return
     showLink.value = true
+    await nextTick()
+    linkInput.value?.select()
   }
 }
 watch(
@@ -373,12 +475,13 @@ watch(
     clearPrivateData()
     busy.value = false
     lastCatalog = Date.now()
+    newName.value = ''
+    cycles.value = 1
+    duration.value = 90
     roomCode.value = ''
     role.value = 'PLAYER'
-    showHistory.value = false
-    showSettings.value = false
-    confirmLeave.value = false
-    showLink.value = false
+    roomFilter.value = 'all'
+    window.clearTimeout(copyTimer)
     copied.value = false
     loading.value = true
     connectionError.value = null
@@ -424,38 +527,57 @@ onUnmounted(() => {
         v-if="app && codes.length"
         class="game-btn"
         data-testid="game-my-reports"
-        :aria-expanded="showHistory"
+        aria-haspopup="dialog"
         @click="toggleHistory"
       >
         <History :size="15" />{{ t('games.myReports') }}
       </button>
     </div>
     <div v-else class="game-room-nav">
-      <button class="text-button" data-testid="game-back" @click="open('')">
-        <ArrowLeft :size="15" />{{ appName }}
+      <button class="text-button" data-testid="game-back" :disabled="busy" @click="open('')">
+        <ArrowLeft :size="15" />{{ t('games.lobby') }}
       </button>
       <div v-if="app && listing" class="game-actions">
-        <button class="game-btn compact" @click="copyLink">
-          <component :is="copied ? Check : Link2" :size="14" />{{
-            t(copied ? 'games.copied' : 'games.copyLink')
-          }}</button
-        ><button v-if="joined" class="game-btn compact" @click="confirmLeave = !confirmLeave">
+        <button class="game-btn compact" data-testid="game-share" @click="copyLink">
+          <component :is="copied ? Check : Link2" :size="14" />
+          <span aria-live="polite">{{ t(copied ? 'games.copied' : 'games.copyLink') }}</span>
+        </button>
+        <button
+          v-if="joined"
+          class="game-btn compact danger"
+          :disabled="busy"
+          data-testid="game-leave-open"
+          aria-haspopup="dialog"
+          @click="askToLeave"
+        >
           <LogOut :size="14" />{{ t('games.leave') }}
         </button>
       </div>
     </div>
-    <label v-if="showLink && app && listing" class="game-field"
-      >{{ t('games.copyManually')
-      }}<input :value="roomLink" readonly @focus="($event.target as HTMLInputElement).select()"
-    /></label>
+    <div v-if="showLink && app && listing" class="game-share" @keydown.esc="showLink = false">
+      <label class="game-field">
+        {{ t('games.copyManually') }}
+        <input ref="linkInput" :value="roomLink" readonly @focus="linkInput?.select()" />
+      </label>
+      <button class="icon-button" :aria-label="t('general.close')" @click="showLink = false">
+        <X :size="17" />
+      </button>
+    </div>
     <div v-if="connectionError" role="alert" class="notice error">
       <span>{{ failure(connectionError) }}</span
       ><button class="text-button" @click="refresh(true)">
         <RefreshCw :size="14" />{{ t('general.retry') }}
       </button>
     </div>
-    <div v-if="actionError || localError" role="alert" class="notice error">
-      {{ localError ? t('games.validation.' + localError) : failure(actionError) }}
+    <div
+      v-if="actionMessage && !showSettings && !confirmLeave"
+      role="alert"
+      class="notice error game-action-error"
+    >
+      {{ actionMessage }}
+      <button class="icon-button" :aria-label="t('general.close')" @click="actionError = null">
+        <X :size="16" />
+      </button>
     </div>
     <section
       v-if="catalogReady && !app"
@@ -480,12 +602,22 @@ onUnmounted(() => {
       {{ t('general.loading') }}
     </div>
     <template v-else-if="!roomId && app && selected">
-      <section v-if="showHistory" class="game-panel game-report game-myreports">
-        <header class="game-panel-head">
-          <h2>{{ t('games.myReports') }}</h2>
-        </header>
-        <GameReports :reports="reports" />
-      </section>
+      <ElDialog
+        v-if="showHistory"
+        :model-value="true"
+        append-to-body
+        align-center
+        class="game-dialog game-myreports"
+        :title="t('games.myReports')"
+        :before-close="toggleHistory"
+      >
+        <GameReports
+          :reports="reports"
+          :loading="loadingReports"
+          :error="reportError ? failure(reportError) : ''"
+          @retry="fetchReports"
+        />
+      </ElDialog>
       <div class="game-lobby">
         <section class="game-panel game-library">
           <header class="game-panel-head">
@@ -501,6 +633,7 @@ onUnmounted(() => {
               class="game-choice"
               :class="{ selected: selected === game }"
               :aria-pressed="selected === game"
+              :disabled="busy"
               :data-testid="'game-type-' + game"
               @click="chooseGame(game)"
             >
@@ -521,14 +654,20 @@ onUnmounted(() => {
           <div class="game-rule">
             <p>{{ t('games.rules.' + selected) }}</p>
           </div>
+          <DrawingSettings
+            v-if="selected === 'DRAW_GUESS'"
+            v-model:cycles="cycles"
+            v-model:duration="duration"
+          />
           <form class="game-panel-footer" @submit.prevent="create">
             <label class="game-field"
               >{{ t('games.roomName')
               }}<input
                 v-model="newName"
                 data-testid="game-name"
-                maxlength="64"
-                :placeholder="t('games.defaultName', { name: gameName(selected) })" /></label
+                maxlength="80"
+                :disabled="busy"
+                :placeholder="defaultName" /></label
             ><button class="primary" data-testid="game-create" :disabled="busy">
               <Plus :size="16" />{{ t('games.createRoom') }}
             </button>
@@ -541,14 +680,21 @@ onUnmounted(() => {
             <label class="game-field"
               >{{ t('games.roomCode')
               }}<input
+                ref="codeInput"
                 v-model="roomCode"
+                :aria-invalid="!!localError"
+                :aria-describedby="localError ? 'game-code-error' : undefined"
+                @input="localError = ''"
                 data-testid="game-code"
                 autocomplete="off"
                 :placeholder="t('games.codeHint')" /></label
-            ><button class="primary" data-testid="game-join">
+            ><button class="primary" data-testid="game-join" :disabled="busy">
               <DoorOpen :size="16" />{{ t('games.findRoom') }}
             </button>
           </form>
+          <p v-if="localError" class="game-field-error" id="game-code-error" role="alert">
+            {{ t('games.validation.' + localError) }}
+          </p>
         </section>
         <section class="game-panel game-rooms">
           <header class="game-panel-head">
@@ -556,19 +702,33 @@ onUnmounted(() => {
               <h2>{{ t('games.publicRooms') }}</h2>
               <p>{{ t('games.publicHint') }}</p>
             </div>
-            <button
-              class="game-btn compact"
-              :aria-label="t('general.retry')"
-              @click="refresh(true)"
-            >
-              <RefreshCw :size="15" />
-            </button>
+            <div class="game-actions">
+              <select
+                v-model="roomFilter"
+                class="game-btn"
+                data-testid="game-room-filter"
+                :aria-label="t('games.filterRooms')"
+              >
+                <option value="all">{{ t('games.filterAll') }}</option>
+                <option value="mine">{{ t('games.filterMine') }}</option>
+                <option value="open">{{ t('games.filterOpen') }}</option>
+              </select>
+              <button
+                class="game-btn"
+                :aria-label="t('games.refresh')"
+                :disabled="busy"
+                @click="refresh(true)"
+              >
+                <RefreshCw :size="15" />
+              </button>
+            </div>
           </header>
-          <div v-if="visibleRooms.length" class="game-room-list">
+          <div v-if="filteredRooms.length" class="game-room-list">
             <button
-              v-for="item in visibleRooms"
+              v-for="item in filteredRooms"
               :key="item.id"
               class="game-room-link game-room-list-row"
+              :disabled="busy"
               @click="open(item.id)"
             >
               <div class="listed-room">
@@ -579,11 +739,14 @@ onUnmounted(() => {
                   ><Gamepad2 :size="17"
                 /></span>
                 <div>
-                  <strong>{{ item.name }}</strong
-                  ><small
-                    >{{ gameName(item.game) }} ·
-                    {{ t('games.seats', { n: countPlayers(item), max: item.maxPlayers }) }}</small
-                  >
+                  <strong>{{ item.name }}</strong>
+                  <span v-if="item.myRole" class="game-badge">{{ t('games.filterMine') }}</span>
+                  <small>
+                    {{ gameName(item.game) }} ·
+                    <span class="listed-room-seats">{{
+                      t('games.seats', { n: countPlayers(item), max: item.maxPlayers })
+                    }}</span>
+                  </small>
                 </div>
               </div>
               <span class="game-room-status"
@@ -595,17 +758,28 @@ onUnmounted(() => {
             </button>
           </div>
           <div v-else class="game-empty">
-            <Gamepad2 :size="24" />{{ t(loading ? 'general.loading' : 'games.noRooms') }}
+            <Gamepad2 :size="24" />{{
+              t(
+                loading
+                  ? 'general.loading'
+                  : visibleRooms.length
+                    ? 'games.noMatches'
+                    : 'games.noRooms',
+              )
+            }}
           </div>
         </section>
       </div>
     </template>
     <template v-else-if="listing">
-      <header class="game-room-heading game-match-banner">
+      <header
+        class="game-room-heading game-match-banner"
+        :class="{ active: joined && listing.status !== 'WAITING' }"
+      >
         <GameArt :kind="artKinds[listing.game]" aria-hidden="true" />
         <div>
           <div class="game-stage-meta"><Gamepad2 :size="15" />{{ gameName(listing.game) }}</div>
-          <h1>{{ listing.name }}</h1>
+          <h1 :title="listing.name">{{ listing.name }}</h1>
           <div class="game-room-meta">
             <span class="game-status" :data-status="listing.status">{{
               t('games.status.' + listing.status)
@@ -616,86 +790,133 @@ onUnmounted(() => {
           </div>
         </div>
       </header>
-      <div v-if="confirmLeave && joined" class="notice">
-        <span>{{ t('games.leaveConfirm') }}</span
-        ><button
-          data-testid="game-leave"
-          class="game-btn danger compact"
-          :disabled="busy"
-          @click="leave"
-        >
-          {{ t('games.leave') }}</button
-        ><button class="text-button" @click="confirmLeave = false">{{ t('games.cancel') }}</button>
-      </div>
+      <GameConfirm
+        v-if="confirmLeave && joined"
+        :title="t('games.leaveConfirm')"
+        :confirm-label="t('games.confirmLeave')"
+        confirm-test-id="game-leave"
+        :busy="busy"
+        :error="actionMessage"
+        @cancel="closeDialog"
+        @confirm="leave"
+      >
+        <p class="game-confirm-room">{{ listing.name }}</p>
+        <p>{{ leaveHint }}</p>
+        <p v-if="isHost && listing.members.length > 1">{{ t('games.transferHost') }}</p>
+      </GameConfirm>
+      <ElDialog
+        v-if="showSettings && isHost"
+        :model-value="true"
+        align-center
+        append-to-body
+        class="game-dialog"
+        :title="t('games.settings')"
+        :close-on-click-modal="false"
+        :show-close="!busy"
+        :before-close="closeDialog"
+      >
+        <form id="game-settings-form" class="game-form" @submit.prevent="updateSettings">
+          <label class="game-field">
+            {{ t('games.roomName') }}
+            <input
+              v-model="editName"
+              maxlength="80"
+              data-testid="game-edit-name"
+              :disabled="busy"
+              :aria-invalid="!!localError"
+              @input="localError = ''"
+            />
+          </label>
+          <DrawingSettings
+            v-if="listing.game === 'DRAW_GUESS'"
+            v-model:cycles="cycles"
+            v-model:duration="duration"
+          />
+          <p v-if="actionMessage || localError" role="alert" class="game-field-error">
+            {{ localError ? t('games.validation.' + localError) : actionMessage }}
+          </p>
+        </form>
+        <template #footer>
+          <button class="button" :disabled="busy" @click="closeDialog">
+            {{ t('games.cancel') }}
+          </button>
+          <button
+            class="primary"
+            form="game-settings-form"
+            :disabled="busy"
+            data-testid="game-save-settings"
+          >
+            {{ t('general.save') }}
+          </button>
+        </template>
+      </ElDialog>
       <div class="game-room-grid">
         <div>
           <section v-if="!joined || listing.status === 'WAITING'" class="game-panel game-play">
             <h2>{{ t(joined ? 'games.waiting' : 'games.joinRoom') }}</h2>
             <p class="game-muted">{{ t('games.rules.' + listing.game) }}</p>
+            <p v-if="listing.game === 'DRAW_GUESS'" class="game-small game-drawing-rules">
+              {{
+                t('games.drawingRules', {
+                  cycles: listing.settings.cycles,
+                  seconds: listing.settings.durationSeconds,
+                })
+              }}
+            </p>
             <form
-              v-if="roles.length"
-              class="game-form"
+              class="game-form game-seats"
               @submit.prevent="roomUpdate('/join', 'POST', { role })"
             >
-              <label class="game-field"
-                >{{ t('games.seat')
-                }}<select v-model="role" data-testid="game-role">
+              <label v-if="roles.length > 1" class="game-field">
+                {{ t('games.seat') }}
+                <select v-model="role" :disabled="busy" data-testid="game-role">
                   <option v-for="r in roles" :key="r" :value="r">
                     {{ t('games.roles.' + r) }}
                   </option>
-                </select></label
-              >
+                </select>
+              </label>
               <button
-                v-if="!joined || role !== listing.myRole"
-                class="game-btn"
+                v-if="!joined || pendingSeat"
+                :class="joined ? 'game-btn' : 'primary'"
                 data-testid="game-enter"
                 :disabled="busy"
               >
-                {{ t(joined ? 'games.switchSeat' : 'games.joinRoom') }}<ArrowRight :size="15" />
+                {{
+                  t(
+                    joined
+                      ? 'games.switchSeat'
+                      : role === 'SPECTATOR'
+                        ? 'games.watch'
+                        : 'games.joinRoom',
+                  )
+                }}
+                <ArrowRight :size="15" />
+              </button>
+              <button
+                v-if="pendingSeat"
+                class="text-button"
+                type="button"
+                :disabled="busy"
+                @click="updateRole(true)"
+              >
+                {{ t('games.cancel') }}
               </button>
             </form>
-            <template v-if="joined && room"
-              ><div class="game-actions">
+            <template v-if="joined">
+              <p role="status" class="game-rule-summary game-small">{{ seatsHint }}</p>
+              <div v-if="isHost" class="game-actions">
                 <button
-                  v-if="isHost"
                   class="primary"
                   :disabled="busy || !canStart"
                   data-testid="game-start"
-                  @click="roomUpdate('/start')"
+                  @click="startGame"
                 >
-                  <Play :size="15" />{{ t('games.start') }}</button
-                ><button v-if="isHost" class="game-btn" @click="edit">
+                  <Play :size="15" />{{ t('games.start') }}
+                </button>
+                <button class="game-btn" data-testid="game-settings" :disabled="busy" @click="edit">
                   <Settings2 :size="15" />{{ t('games.settings') }}
                 </button>
               </div>
-              <p class="game-rule-summary game-small">
-                {{ t(isHost ? 'games.minPlayers' : 'games.waitHost', { n: room.minPlayers }) }}
-              </p>
-              <form
-                v-if="showSettings && isHost"
-                class="game-form"
-                @submit.prevent="updateSettings"
-              >
-                <label class="game-field"
-                  >{{ t('games.roomName') }}<input v-model="editName" maxlength="64"
-                /></label>
-                <div v-if="room.game === 'DRAW_GUESS'" class="game-settings">
-                  <label class="game-field"
-                    >{{ t('games.cycles')
-                    }}<select v-model.number="cycles">
-                      <option v-for="n in [1, 2, 3]" :key="n" :value="n">{{ n }}</option>
-                    </select></label
-                  ><label class="game-field"
-                    >{{ t('games.duration')
-                    }}<select v-model.number="duration">
-                      <option v-for="n in [60, 90, 120]" :key="n" :value="n">
-                        {{ t('games.seconds', { n }) }}
-                      </option>
-                    </select></label
-                  >
-                </div>
-                <button class="primary" :disabled="busy">{{ t('general.save') }}</button>
-              </form>
             </template>
           </section>
           <template v-else-if="room">
@@ -704,6 +925,7 @@ onUnmounted(() => {
               :room="room"
               :me-id="meId"
               :busy="busy"
+              :error="actionMessage"
               @act="act"
             />
             <DrawingGame
@@ -711,16 +933,30 @@ onUnmounted(() => {
               :room="room"
               :me-id="meId"
               :busy="busy"
+              :error="actionMessage"
               @act="act"
             />
-            <WordGames v-else :room="room" :me-id="meId" :busy="busy" @act="act" />
+            <WordGames
+              v-else
+              :room="room"
+              :me-id="meId"
+              :busy="busy"
+              :error="actionMessage"
+              @act="act"
+            />
           </template>
           <section v-if="joined" class="game-panel game-report">
             <button class="game-room-link" :aria-expanded="showHistory" @click="toggleHistory">
               <span class="game-section-title"
                 ><History :size="17" /><strong>{{ t('games.reports') }}</strong></span
               ><ChevronRight :size="16" /></button
-            ><GameReports v-if="showHistory" :reports="reports" />
+            ><GameReports
+              v-if="showHistory"
+              :reports="reports"
+              :loading="loadingReports"
+              :error="reportError ? failure(reportError) : ''"
+              @retry="fetchReports"
+            />
           </section>
         </div>
         <aside class="game-panel game-players">
@@ -731,7 +967,9 @@ onUnmounted(() => {
                 m.name.slice(0, 1)
               }}</span>
               <div>
-                <span class="game-player-name">{{ m.name }}</span
+                <span class="game-player-name"
+                  >{{ m.name
+                  }}<span v-if="m.id === meId" class="game-self">{{ t('games.you') }}</span></span
                 ><small
                   >{{ t('games.roles.' + m.role) }} ·
                   {{ t(m.online ? 'games.online' : 'games.offline') }}</small

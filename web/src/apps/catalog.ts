@@ -1,7 +1,8 @@
 export type AppCode = 'games' | 'weight' | 'ledger'
 export type EnterpriseApp = Exclude<AppCode, 'weight'>
-export const launchPermission: Record<EnterpriseApp, string> = {
+export const launchPermission: Record<AppCode, string> = {
   games: 'games:room:play',
+  weight: 'weight:journal:use',
   ledger: 'ledger:book:read',
 }
 export type GameCode = 'MIND_SYNC' | 'WORD_CHAIN' | 'GOMOKU' | 'DRAW_GUESS'

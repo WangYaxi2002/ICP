@@ -4,9 +4,12 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -18,11 +21,13 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -34,13 +39,34 @@ public final class MainActivity extends Activity {
     private static final String LOCAL = "https://icp.localhost";
     private static final int SAVE_CSV = 32;
     private final ExecutorService queue = Executors.newSingleThreadExecutor();
+    private final ExecutorService localQueue = Executors.newSingleThreadExecutor();
     private WebView browser;
     private SharedPreferences prefs;
     private CookieVault vault;
+    private OfflineDatabase offline;
+    private ConnectivityManager connectivity;
     private volatile String origin;
-    private int exportId;
-    private String exportPath;
+    private CsvExport pendingExport;
     private boolean paused;
+
+    private final ConnectivityManager.NetworkCallback networks =
+            new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    connectivityChanged();
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    connectivityChanged();
+                }
+            };
+
+    private void connectivityChanged() {
+        if (!isDestroyed() && !isFinishing()) {
+            browser.evaluateJavascript("window.dispatchEvent(new Event('icp:connectivity'))", null);
+        }
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -48,6 +74,8 @@ public final class MainActivity extends Activity {
         prefs = getSharedPreferences("icp", MODE_PRIVATE);
         origin = prefs.getString("server", "");
         vault = new CookieVault(prefs);
+        offline = new OfflineDatabase(getApplicationContext());
+        connectivity = getSystemService(ConnectivityManager.class);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         getWindow()
                 .getDecorView()
@@ -81,6 +109,7 @@ public final class MainActivity extends Activity {
                     });
         }
         setContentView(container);
+        connectivity.registerDefaultNetworkCallback(networks, new Handler(getMainLooper()));
         browser.loadUrl(LOCAL + "/");
     }
 
@@ -133,18 +162,42 @@ public final class MainActivity extends Activity {
 
     private final class Bridge {
         @JavascriptInterface
+        public int storageVersion() {
+            return 1;
+        }
+
+        @JavascriptInterface
+        public boolean online() {
+            return connectivity.getActiveNetwork() != null;
+        }
+
+        @JavascriptInterface
         public String server() {
             return origin;
         }
 
         @JavascriptInterface
         public void invoke(int id, String payload) {
-            if (queue.isShutdown()) return;
-            queue.execute(
+            JSONObject data;
+            try {
+                data = new JSONObject(payload);
+            } catch (JSONException | RuntimeException invalid) {
+                fail(id, "BAD_SERVER");
+                return;
+            }
+            String action = data.optString("action");
+            boolean local = "localRead".equals(action)
+                    || "localWrite".equals(action)
+                    || "localExport".equals(action);
+            // Offline work must never wait behind a stalled request to the server.
+            enqueue(
+                    local ? localQueue : queue,
                     () -> {
                         try {
-                            JSONObject data = new JSONObject(payload);
-                            String action = data.getString("action");
+                            if (local && !allowedAddress(data.opt("address"))) {
+                                fail(id, "LOCAL_STORAGE_ERROR");
+                                return;
+                            }
                             if ("connect".equals(action)) {
                                 IcpClient probe = new IcpClient(data.getString("address"), null);
                                 IcpClient.Response response = probe.get("/health");
@@ -163,12 +216,12 @@ public final class MainActivity extends Activity {
                             } else if ("forget".equals(action)) {
                                 vault.clear();
                                 reply(id, 204, "");
-                            } else if ("export".equals(action)) {
-                                String path = data.getString("path");
-                                String file =
-                                        data.optString("filename", "ICP.csv")
-                                                .replaceAll("[/\\\\\\p{Cntrl}]", "_");
-                                runOnUiThread(() -> chooseFile(id, path, file));
+                            } else if ("localRead".equals(action) || "localWrite".equals(action)) {
+                                localStorage(id, action, data);
+                            } else if ("export".equals(action) || "localExport".equals(action)) {
+                                String address = local ? data.getString("address") : origin;
+                                CsvExport csv = new CsvExport(id, address, data, local);
+                                runOnUiThread(() -> chooseFile(csv));
                             } else if ("request".equals(action)) {
                                 Map<String, String> headers = new HashMap<>();
                                 JSONObject h = data.optJSONObject("headers");
@@ -193,57 +246,107 @@ public final class MainActivity extends Activity {
                         } catch (IOException offline) {
                             fail(id, "NETWORK_ERROR");
                         } catch (Exception invalid) {
-                            fail(id, "BAD_SERVER");
+                            fail(id, local ? "LOCAL_STORAGE_ERROR" : "BAD_SERVER");
                         }
                     });
         }
     }
 
-    private void chooseFile(int id, String path, String filename) {
-        if (isDestroyed() || isFinishing() || exportPath != null) {
-            fail(id, "EXPORT_FAILED");
+    private void enqueue(ExecutorService worker, Runnable work) {
+        synchronized (worker) {
+            if (!worker.isShutdown()) worker.execute(work);
+        }
+    }
+
+    private boolean allowedAddress(Object address) {
+        // Only an explicit empty string selects the device's independent offline workspace.
+        return "".equals(address) || origin.equals(address);
+    }
+
+    private void localStorage(int id, String action, JSONObject data) {
+        try {
+            String address = data.getString("address");
+            if ("localRead".equals(action)) {
+                String value = offline.read(address, (String) data.get("key"));
+                JSONObject result =
+                        new JSONObject().put("value", value == null ? JSONObject.NULL : value);
+                reply(id, 200, result.toString());
+            } else {
+                offline.write(address, data.getJSONObject("values"));
+                reply(id, 204, "");
+            }
+        } catch (Exception error) {
+            fail(id, "LOCAL_STORAGE_ERROR");
+        }
+    }
+
+    private static final class CsvExport {
+        final int id;
+        final String address;
+        final String filename;
+        final String path;
+        final String body;
+
+        CsvExport(int id, String address, JSONObject data, boolean local) throws JSONException {
+            this.id = id;
+            this.address = address;
+            filename = data.optString("filename", "ICP.csv").replaceAll("[/\\\\\\p{Cntrl}]", "_");
+            path = local ? null : data.getString("path");
+            body = local ? (String) data.get("body") : null;
+        }
+    }
+
+    private void chooseFile(CsvExport csv) {
+        if (isDestroyed() || isFinishing() || pendingExport != null || !allowedAddress(csv.address)) {
+            fail(csv.id, "EXPORT_FAILED");
             return;
         }
-        exportId = id;
-        exportPath = path;
+        pendingExport = csv;
         try {
             Intent save =
                     new Intent(Intent.ACTION_CREATE_DOCUMENT)
                             .addCategory(Intent.CATEGORY_OPENABLE)
                             .setType("text/csv")
-                            .putExtra(Intent.EXTRA_TITLE, filename);
+                            .putExtra(Intent.EXTRA_TITLE, csv.filename);
             startActivityForResult(save, SAVE_CSV);
         } catch (RuntimeException unavailable) {
-            exportPath = null;
-            fail(id, "EXPORT_FAILED");
+            pendingExport = null;
+            fail(csv.id, "EXPORT_FAILED");
         }
     }
 
     @Override
     protected void onActivityResult(int code, int result, Intent intent) {
         super.onActivityResult(code, result, intent);
-        if (code != SAVE_CSV || exportPath == null) return;
-        final int id = exportId;
-        final String path = exportPath;
-        exportPath = null;
+        if (code != SAVE_CSV || pendingExport == null) return;
+        final CsvExport csv = pendingExport;
+        pendingExport = null;
         if (result != RESULT_OK || intent == null || intent.getData() == null) {
-            fail(id, "EXPORT_CANCELLED");
+            fail(csv.id, "EXPORT_CANCELLED");
             return;
         }
         Uri file = intent.getData();
-        queue.execute(
+        enqueue(
+                csv.body != null ? localQueue : queue,
                 () -> {
                     try {
+                        if (!"content".equals(file.getScheme()) || !allowedAddress(csv.address)) {
+                            throw new IOException();
+                        }
                         IcpClient.Response response;
                         try (OutputStream out = getContentResolver().openOutputStream(file, "w")) {
                             if (out == null) throw new IOException();
-                            response =
-                                    new IcpClient(origin, vault)
-                                            .call("GET", path, "", new HashMap<>(), out);
+                            if (csv.body != null) {
+                                out.write(csv.body.getBytes(StandardCharsets.UTF_8));
+                                response = new IcpClient.Response(204, "");
+                            } else {
+                                response = new IcpClient(origin, vault)
+                                        .call("GET", csv.path, "", new HashMap<>(), out);
+                            }
                         }
-                        reply(id, response.status, response.text);
+                        reply(csv.id, response.status, response.text);
                     } catch (Exception error) {
-                        fail(id, "EXPORT_FAILED");
+                        fail(csv.id, "EXPORT_FAILED");
                     }
                 });
     }
@@ -288,8 +391,17 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        queue.shutdownNow();
+        connectivity.unregisterNetworkCallback(networks);
         browser.removeJavascriptInterface("IcpNative");
+        pendingExport = null;
+        synchronized (queue) {
+            queue.shutdownNow();
+        }
+        synchronized (localQueue) {
+            // Close only after all previously accepted transactions have finished.
+            localQueue.execute(offline::close);
+            localQueue.shutdown();
+        }
         browser.destroy();
         super.onDestroy();
     }

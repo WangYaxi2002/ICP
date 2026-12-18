@@ -103,9 +103,11 @@ python3 tests/downloads_browser.py
 ```sh
 export ICP_TEST_URL=http://127.0.0.1:3190
 python3 tests/mobile_native.py
+python3 tests/mobile_offline.py
+python3 tests/mobile_sync_guards.py
 ```
 
-脚本从两份 APK 读取实际资源，在 Chromium 内按安卓容器的内容安全策略运行，并在 JVM 中运行 APK 使用的 Java 网络客户端。内存会话和 CSV 缓冲区分别代替设备密钥库和系统文件选择器。覆盖非法地址、CSRF、首次密码更新、企业切换、账户和分类创建、项目预算、记账、打卡、身高和目标设置、CSV 导出及独立退出。采用 HTTPS 主站加回环入口的验收配置时，使用 `ICP_TEST_URL=http://127.0.0.1:3191 ICP_TEST_SECURE_URL=http://127.0.0.1:3190 python3 tests/mobile_native.py` 额外验证客户端拒绝通过 HTTP 使用 Secure Cookie。
+脚本从两份 APK 读取实际资源，在 Chromium 内按安卓容器的内容安全策略运行，并在 JVM 中运行 APK 使用的 Java 网络客户端。内存会话、Python SQLite 和 CSV 缓冲区模拟安卓会话、本地数据库桥和系统文件选择器。APK 验收涵盖无网首次启动、重启、选择导入、离线增改删、账号隔离、自动同步开关、恢复联网、手动同步和双方修改同一条流水的冲突。并发用例用两个独立登录会话检查同日打卡、档案、账户、分类和项目的原子保护。Android Keystore、原生 SQLite 驱动、联网回调和文件选择器仍需真机复核。离线校验 HTTP 公网 IP、域名、端口、HTTPS 和非法地址，不访问示例站点。验证两款应用的 HTTP 明文提示、CSRF、首次密码更新、企业切换、账户和分类创建、项目预算、记账、打卡、身高和目标设置、CSV 导出及独立退出。采用 HTTPS 主站加回环入口的验收配置时，使用 `ICP_TEST_URL=http://127.0.0.1:3191 ICP_TEST_SECURE_URL=http://127.0.0.1:3190 python3 tests/mobile_native.py` 额外验证客户端拒绝通过 HTTP 使用 Secure Cookie。
 
 两个 H5 生产资源验证服务分别运行以下前两条命令，另开终端运行第三条。三个终端使用同一 `ICP_TEST_URL`。
 

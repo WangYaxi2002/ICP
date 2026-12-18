@@ -52,10 +52,14 @@ public final class IcpClient {
     static String normalize(String address) throws Failure {
         try {
             URI uri = URI.create(address.trim());
+            String scheme = uri.getScheme();
             String host = uri.getHost();
             int port = uri.getPort();
             String path = uri.getRawPath();
-            if (host == null
+            // Use only the protocol the user entered. Never retry a failed HTTPS request over HTTP.
+            if (!("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+                    || host == null
+                    || uri.getRawAuthority().endsWith(":")
                     || uri.getUserInfo() != null
                     || uri.getRawQuery() != null
                     || uri.getRawFragment() != null
@@ -64,25 +68,11 @@ public final class IcpClient {
                     || !(path.isEmpty() || path.equals("/") || path.matches("/api/v1/?"))) {
                 throw new Failure("BAD_ADDRESS");
             }
-            String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
-            if (!scheme.equals("https") && !(scheme.equals("http") && isPrivate(host))) {
-                throw new Failure("BAD_ADDRESS");
-            }
-            return scheme + "://" + host.toLowerCase(Locale.ROOT) + (port < 0 ? "" : ":" + port);
+            return scheme.toLowerCase(Locale.ROOT)
+                    + "://" + host.toLowerCase(Locale.ROOT) + (port < 0 ? "" : ":" + port);
         } catch (IllegalArgumentException | NullPointerException e) {
             throw new Failure("BAD_ADDRESS");
         }
-    }
-
-    private static boolean isPrivate(String host) {
-        if (host.equalsIgnoreCase("localhost") || host.equals("[::1]")) return true;
-        String[] parts = host.split("\\.", -1);
-        if (parts.length != 4) return false;
-        for (String part : parts) {
-            if (!part.matches("0|[1-9][0-9]{0,2}") || Integer.parseInt(part) > 255) return false;
-        }
-        int a = Integer.parseInt(parts[0]), b = Integer.parseInt(parts[1]);
-        return a == 10 || a == 127 || a == 192 && b == 168 || a == 172 && b >= 16 && b <= 31;
     }
 
     Response get(String path) throws IOException {

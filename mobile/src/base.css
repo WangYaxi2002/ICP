@@ -233,6 +233,17 @@ uni-input .uni-input-placeholder {
   line-height: 1.6;
   color: var(--muted);
 }
+.icp-http-warning {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 18px 0 -14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  color: #864009;
+  background: #fff3dc;
+  font-size: 13px;
+}
 .icp-submit {
   gap: 9px;
   min-height: 53px;
@@ -418,4 +429,9 @@ uni-input .uni-input-placeholder {
     transition-duration: 0s !important;
     animation-duration: 0s !important;
   }
+}
+.icp-local {
+  justify-content: center;
+  margin: 16px auto 0;
+  min-height: 44px;
 }

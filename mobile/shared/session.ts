@@ -1,22 +1,21 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { api, ApiError, connect, native, forgetSession } from './api'
-import { ledger, tr } from './i18n'
+import { api, ApiError, connect, native, forgetSession, hasStorage, online } from './api'
+import { tr } from './i18n'
+import {
+  automatic, checkAccess, closeSpace, openCloud, openDevice, restore, suspendSpace, sync,
+} from './offline'
 
 interface Membership {
   tenantId: string
   tenantName: string
 }
-interface Me {
+export interface Me {
   id: string
   username: string
   displayName?: string
   activeTenantId: string | null
   mustChangePassword: boolean
   memberships: Membership[]
-}
-interface Access {
-  permissions: string[]
-  menus: { enabled: boolean; route: string }[]
 }
 type Stage = 'login' | 'password' | 'choose' | 'denied' | 'ready' | 'error' | 'loading'
 
@@ -38,7 +37,9 @@ export function useMobileSession() {
   const current = computed(() =>
     me.value?.memberships.find((m) => m.tenantId === me.value?.activeTenantId),
   )
-  const label = computed(() => current.value?.tenantName || tr('个人空间', 'Personal space'))
+  const deviceOnly = computed(() => me.value?.id === 'local')
+  const label = computed(() => deviceOnly.value ? tr('本机空间', 'On this device') :
+    current.value?.tenantName || tr('个人空间', 'Personal space'))
   const initial = computed(() =>
     Array.from(me.value?.displayName || me.value?.username || 'I')[0].toUpperCase(),
   )
@@ -51,6 +52,7 @@ export function useMobileSession() {
   }
   function signedOut(expired = false) {
     ++revision
+    void closeSpace().catch(e => { error.value = e })
     sheet.value = ''
     clearPasswords()
     me.value = undefined
@@ -77,23 +79,14 @@ export function useMobileSession() {
       if (rev !== revision) return
       me.value = user
     }
-    const [catalog, access] = await Promise.all([
-      api<{ code: string; enabled: boolean }[]>('/apps/catalog'),
-      ledger && user.activeTenantId
-        ? api<Access>('/tenants/' + user.activeTenantId + '/access')
-        : null,
-    ])
+    const access = await checkAccess(user)
     if (rev !== revision) return
-    const allowed = catalog.some(
-      (app) => app.enabled && app.code === (ledger ? 'ledger' : 'weight'),
-    )
-    const canRead =
-      !ledger ||
-      (!!access &&
-        access.permissions.includes('ledger:book:read') &&
-        access.menus.some((menu) => menu.enabled && menu.route === 'ledger'))
-    writable.value = !!access?.permissions.includes('ledger:book:write')
-    stage.value = allowed && canRead ? 'ready' : 'denied'
+    writable.value = access.writable
+    if (access.allowed && hasStorage) {
+      await openCloud({ me: user, address: address.value, writable: access.writable })
+      if (rev !== revision) return
+    }
+    stage.value = access.allowed ? 'ready' : 'denied'
     refresh.value++
     lastRefresh = Date.now()
   }
@@ -133,7 +126,55 @@ export function useMobileSession() {
       if (rev === revision) busy.value = false
     }
   }
-  const reload = (quiet = false) => run(() => api<Me>('/me'), quiet)
+  function reload(quiet = false) {
+    if (hasStorage && stage.value === 'ready') {
+      if (deviceOnly.value) refresh.value++
+      else return sync()
+      return
+    }
+    return run(() => api<Me>('/me'), quiet)
+  }
+  function ready(identity: { me: Me; writable: boolean }) {
+    clearPasswords()
+    error.value = undefined
+    sheet.value = ''
+    me.value = identity.me
+    writable.value = identity.writable
+    stage.value = 'ready'
+    lastRefresh = Date.now()
+    refresh.value++
+  }
+  async function useDevice() {
+    if (busy.value || !hasStorage) return
+    busy.value = true
+    try {
+      ready(await openDevice())
+      configuring.value = false
+    } catch (e) {
+      error.value = e
+    } finally {
+      busy.value = false
+    }
+  }
+  function connectCloud() {
+    signedOut()
+    configuring.value = !address.value
+    draft.value = address.value
+  }
+  async function startup() {
+    try {
+      const session = hasStorage ? await restore(address.value) : null
+      if (session && session !== 'signed-out') {
+        configuring.value = false
+        ready(session)
+      } else if (configuring.value || session === 'signed-out' || (hasStorage && !online()))
+        stage.value = 'login'
+      else await reload()
+    } catch (e) {
+      error.value = e
+      stage.value = 'error'
+    }
+  }
   async function submit() {
     const changing = stage.value === 'password'
     if ((!changing && !account.value.trim()) || !secret.value) {
@@ -183,14 +224,39 @@ export function useMobileSession() {
   async function switchTenant(id: string) {
     if (busy.value) return
     sheet.value = ''
+    const switching = hasStorage && stage.value === 'ready'
+    if (switching && me.value?.activeTenantId === id) return
+    if (switching && !online()) {
+      error.value = new ApiError(0, 'NETWORK_ERROR')
+      return
+    }
     stage.value = 'loading'
-    await run(() => api<Me>('/auth/switch-tenant', 'POST', { tenantId: id }))
+    if (switching) suspendSpace()
+    await run(async () => {
+      try {
+        const user = await api<Me>('/auth/switch-tenant', 'POST', { tenantId: id })
+        if (switching) await closeSpace()
+        return user
+      } catch (e) {
+        if (switching && e instanceof ApiError && (e.status === 0 || e.status >= 500)) {
+          const previous = await restore(address.value)
+          if (previous && previous !== 'signed-out') ready(previous)
+        } else if (switching) await closeSpace()
+        throw e
+      }
+    }, switching)
   }
   async function logout() {
     if (busy.value) return
     busy.value = true
+    if (hasStorage) {
+      sheet.value = ''
+      stage.value = 'loading'
+    }
     try {
-      await api('/auth/logout', 'POST')
+      await closeSpace()
+      if (hasStorage && !online()) await forgetSession()
+      else await api('/auth/logout', 'POST')
       signedOut()
       account.value = ''
     } catch (e) {
@@ -209,10 +275,17 @@ export function useMobileSession() {
   function verifyAccess() {
     if (!busy.value && stage.value === 'ready') {
       stage.value = 'loading'
-      void reload()
+      void closeSpace().then(() => reload()).catch(e => {
+        error.value = e
+        stage.value = 'error'
+      })
     }
   }
   function resume() {
+    if (hasStorage) {
+      automatic()
+      return
+    }
     if (
       !document.hidden &&
       me.value &&
@@ -230,17 +303,39 @@ export function useMobileSession() {
       error.value = undefined
     }
   }
+  const refreshData = () => {
+    error.value = undefined
+    refresh.value++
+  }
+  const identityChanged = (e: Event) => { me.value = (e as CustomEvent<Me>).detail }
+  const syncNow = () => { void sync() }
+  let timer: ReturnType<typeof setInterval>
   onMounted(() => {
+    if (hasStorage) {
+      window.addEventListener('icp:local-change', refreshData)
+      window.addEventListener('icp:identity', identityChanged)
+      window.addEventListener('icp:sync-now', syncNow)
+      window.addEventListener('icp:connectivity', automatic)
+      window.addEventListener('online', automatic)
+      window.addEventListener('offline', automatic)
+      timer = setInterval(automatic, 60000)
+    }
     window.addEventListener('icp:expired', expired)
     window.addEventListener('icp:check-access', verifyAccess)
     window.addEventListener('icp:resume', resume)
     window.addEventListener('icp:back', back)
     document.addEventListener('visibilitychange', resume)
-    if (configuring.value) stage.value = 'login'
-    else void reload()
+    void startup()
   })
   onUnmounted(() => {
     ++revision
+    clearInterval(timer)
+    window.removeEventListener('icp:local-change', refreshData)
+    window.removeEventListener('icp:identity', identityChanged)
+    window.removeEventListener('icp:sync-now', syncNow)
+    window.removeEventListener('icp:connectivity', automatic)
+    window.removeEventListener('online', automatic)
+    window.removeEventListener('offline', automatic)
     window.removeEventListener('icp:expired', expired)
     window.removeEventListener('icp:check-access', verifyAccess)
     window.removeEventListener('icp:resume', resume)
@@ -270,5 +365,8 @@ export function useMobileSession() {
     reload,
     logout,
     saveServer,
+    deviceOnly,
+    useDevice,
+    connectCloud,
   }
 }

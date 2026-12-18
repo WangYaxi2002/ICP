@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.*;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @RestController
@@ -21,11 +22,30 @@ class LedgerDirectory {
         this.store = store;
     }
 
-    record AccountForm(String name, BigDecimal openingBalance, Boolean archived) {}
+    // Only the editable directory fields take part in conflict detection. A transaction
+    // changing a computed balance must not prevent an unrelated account edit.
+    record ExpectedItem(
+            String name, Boolean archived, BigDecimal openingBalance, String type, BigDecimal budget) {
+        void check(Map<String, Object> current) {
+            if (!Objects.equals(name, current.get("name"))
+                    || !Objects.equals(archived, current.get("archived"))
+                    || !Objects.equals(type, current.get("type"))
+                    || !sameAmount(openingBalance, (BigDecimal) current.get("openingBalance"))
+                    || !sameAmount(budget, (BigDecimal) current.get("budget")))
+                throw CatalogStore.conflict();
+        }
 
-    record CategoryForm(String name, String type, Boolean archived) {}
+        private static boolean sameAmount(BigDecimal expected, BigDecimal actual) {
+            return expected == null ? actual == null : actual != null && expected.compareTo(actual) == 0;
+        }
+    }
 
-    record ProjectForm(String name, BigDecimal budget, Boolean archived) {}
+    record AccountForm(
+            String name, BigDecimal openingBalance, Boolean archived, ExpectedItem expectedItem) {}
+
+    record CategoryForm(String name, String type, Boolean archived, ExpectedItem expectedItem) {}
+
+    record ProjectForm(String name, BigDecimal budget, Boolean archived, ExpectedItem expectedItem) {}
 
     private static final String ACCOUNTS =
             "SELECT id,name,opening_balance,balance,archived,created_at FROM ledger_account_balance"
@@ -72,6 +92,13 @@ class LedgerDirectory {
             @RequestBody AccountForm form) {
         gate.write(tenantId, user);
         if (form.archived == null) throw CatalogStore.invalid();
+        if (form.expectedItem != null)
+            form.expectedItem.check(
+                    store.one(
+                            "SELECT name,opening_balance,archived FROM ledger_account"
+                                    + " WHERE tenant_id=? AND id=? FOR UPDATE",
+                            tenantId,
+                            id));
         int changed =
                 store.db.update(
                         """
@@ -127,9 +154,11 @@ class LedgerDirectory {
         if (form.archived == null) throw CatalogStore.invalid();
         var current =
                 store.one(
-                        "SELECT type FROM ledger_category WHERE tenant_id=? AND id=?",
+                        "SELECT name,type,archived FROM ledger_category"
+                                + " WHERE tenant_id=? AND id=? FOR UPDATE",
                         tenantId,
                         id);
+        if (form.expectedItem != null) form.expectedItem.check(current);
         if (!form.type.equals(current.get("type"))) throw CatalogStore.conflict();
         var result =
                 store.one(
@@ -183,6 +212,13 @@ class LedgerDirectory {
             @RequestBody ProjectForm form) {
         gate.write(tenantId, user);
         if (form.archived == null) throw CatalogStore.invalid();
+        if (form.expectedItem != null)
+            form.expectedItem.check(
+                    store.one(
+                            "SELECT name,budget,archived FROM ledger_project"
+                                    + " WHERE tenant_id=? AND id=? FOR UPDATE",
+                            tenantId,
+                            id));
         var result =
                 store.one(
                         "UPDATE ledger_project SET name=?,budget=?,archived=? WHERE tenant_id=? AND"

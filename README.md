@@ -2,7 +2,7 @@
 
 ICP 是面向多家企业的账号与权限管理后台，支持简体中文和英文。一个平台账号可以加入多家企业，每家企业分别管理成员资格、角色和授权。Vue 与 Spring Boot 分别构建，Nginx、API、PostgreSQL 和 Redis 通过 Docker Compose 运行。
 
-灵账和体重打卡均提供独立的 uni-app 安卓应用，通过现有 ICP 账号和接口与网页端共享数据。[安卓安装、手机连接与源码构建](mobile/README.md)
+灵账和体重打卡均提供独立的 uni-app 安卓应用。首次打开即可用手机 SQLite 离线记录。登录 ICP 后可选择导入本机数据，按需开启自动云同步或手动与网页端同步。[安卓安装、离线使用与源码构建](mobile/README.md)
 
 ## 本地启动
 

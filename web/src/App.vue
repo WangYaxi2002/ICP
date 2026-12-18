@@ -20,6 +20,10 @@ router.afterEach(() => {
   problem.value = null
 })
 watchEffect(() => {
+  if (route.name === 'home') {
+    document.title = 'ICP · ' + t('general.product')
+    return
+  }
   const key =
     route.params.section ||
     {

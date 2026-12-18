@@ -31,6 +31,7 @@ import type { Component } from 'vue'
 import Brand from '../components/Brand.vue'
 import LanguageSelect from '../components/LanguageSelect.vue'
 import { useSession } from '../session'
+import { homePath } from '../router'
 import { catalogName, launchPermission } from '../apps/catalog'
 import { errorText } from '../api'
 const { t, locale } = useI18n(),
@@ -214,7 +215,7 @@ async function signout() {
     ></button>
     <aside id="workspace-sidebar" class="sidebar" :class="{ expanded }">
       <div class="sidebar-brand">
-        <Brand />
+        <RouterLink to="/" :aria-label="t('home.top')"><Brand /></RouterLink>
         <button
           ref="closer"
           class="mobile-only icon-button"
@@ -332,7 +333,7 @@ async function signout() {
           </button>
           <RouterLink
             class="crumb-root"
-            :to="platform ? '/p/overview' : workspace ? '/t/' + workspace + '/overview' : '/'"
+            :to="platform ? '/p/overview' : workspace ? '/t/' + workspace + '/overview' : '/workspaces'"
           >
             {{ platform ? t('shell.platform') : currentTenant?.tenantName || t('shell.workspace') }}
           </RouterLink>
@@ -349,7 +350,7 @@ async function signout() {
           <LayoutGrid :size="30" />
           <h1>{{ t('shell.appUnavailable') }}</h1>
           <p>{{ t('shell.appNoAccess') }}</p>
-          <RouterLink to="/" class="text-button">{{ t('nav.overview') }}</RouterLink>
+          <RouterLink :to="homePath()" class="text-button">{{ t('nav.overview') }}</RouterLink>
         </section>
         <RouterView
           v-else

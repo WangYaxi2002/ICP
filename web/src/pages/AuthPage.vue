@@ -17,7 +17,7 @@ import Brand from '../components/Brand.vue'
 import LanguageSelect from '../components/LanguageSelect.vue'
 import { api, send, errorText } from '../api'
 import { useSession, type Me } from '../session'
-import { localNext } from '../router'
+import { homePath, localNext } from '../router'
 interface Invitation {
   tenantName: string
   roleName: string
@@ -129,7 +129,7 @@ async function accept() {
       'POST',
     )
     await session.setMe(next)
-    await router.replace(next.activeTenantId ? '/t/' + next.activeTenantId + '/overview' : '/')
+    await router.replace(next.activeTenantId ? '/t/' + next.activeTenantId + '/overview' : homePath())
   } catch (e) {
     error.value = e
   } finally {
@@ -149,11 +149,11 @@ async function switchAccount() {
 <template>
   <div class="auth-page">
     <header class="public-bar">
-      <div class="public-brand">
+      <RouterLink to="/" class="public-brand" :aria-label="t('home.top')">
         <Brand />
         <i></i>
         <span>{{ t('general.product') }}</span>
-      </div>
+      </RouterLink>
       <LanguageSelect />
     </header>
     <main class="auth-main">

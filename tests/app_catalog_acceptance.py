@@ -91,7 +91,15 @@ def main():
             path = f"{games_path}/games/{key}"
             root.call("PUT", path, {**original[path], "enabled": True, "sortOrder": index + 1,
                                      "nameZh": f"游戏 {index+1}", "nameEn": f"Game {index+1}"})
-        # This fixture belongs to a company with games and weight, without ledger.
+        # The tenant offers both apps. The invited member inherits only games.
+        access_path = f"/tenants/{team.tenant}/access"
+        assert user.call("GET", access_path)["permissions"] == ["games:room:play"]
+        unscoped = Client()
+        unscoped.login(member.username, member.secret)
+        for session in (user, unscoped):
+            assert set(applications(session)) == {"games"}
+            assert_blocked(session, "GET", "/weight", "FORBIDDEN")
+        team.set_player_permissions(["games:room:play", "weight:journal:use"])
         catalog = user.call("GET", CATALOG)
         assert [a["code"] for a in catalog] == ["weight", "games"]
         assert [(a["nameZh"], a["nameEn"]) for a in catalog] == [
@@ -150,14 +158,21 @@ def main():
         note = unique("retained")
         entry = user.call("PUT", "/weight/entries/" + date, {"weight": 73.25, "unit": "kg", "note": note})
         user.call("PUT", "/weight/profile", {"heightCm": 177, "goal": None})
-        root.call("PUT", weight_path, {**prior[weight_path], "enabled": False})
-        assert set(applications(user)) == {"games"}
-        for method, path, body in [
+        operations = [
             ("GET", "/weight", None), ("GET", "/weight/export.csv", None),
             ("PUT", "/weight/profile", {"heightCm": 160, "goal": None}),
             ("PUT", "/weight/entries/" + date, {"weight": 81, "unit": "kg"}),
             ("DELETE", "/weight/entries/" + date, None), ("DELETE", "/weight/entries", {"confirm": True}),
-        ]:
+        ]
+        team.set_player_permissions(["games:room:play"])
+        assert set(applications(user)) == {"games"}
+        for method, path, body in operations:
+            assert_blocked(user, method, path, "FORBIDDEN", body)
+        team.set_player_permissions(["games:room:play", "weight:journal:use"])
+        assert user.call("GET", "/weight")["entries"] == [entry]
+        root.call("PUT", weight_path, {**prior[weight_path], "enabled": False})
+        assert set(applications(user)) == {"games"}
+        for method, path, body in operations:
             assert_blocked(user, method, path, "APP_DISABLED", body)
         root.call("PUT", weight_path, prior[weight_path])
         after = user.call("GET", "/weight")

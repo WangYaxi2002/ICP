@@ -35,7 +35,7 @@ import Brand from '../components/Brand.vue'
 import LanguageSelect from '../components/LanguageSelect.vue'
 import { useSession } from '../session'
 import { homePath } from '../router'
-import { catalogName, launchPermission } from '../apps/catalog'
+import { catalogName } from '../apps/catalog'
 import { errorText } from '../api'
 const { t, locale } = useI18n(),
   route = useRoute(),
@@ -129,25 +129,18 @@ const navigation = computed<Entry[]>(() => {
   return items
 })
 const inEnterprise = computed(() => !platform.value && !!workspace.value)
+const visibleApps = computed(() => (inEnterprise.value ? s.workspaceApps : s.apps))
 const appLinks = computed(() =>
-  s.apps
-    .filter(
-      (app) =>
-        app.code === 'weight' ||
-        !inEnterprise.value ||
-        (s.can(launchPermission[app.code]) &&
-          s.access?.menus.some((menu) => menu.route === app.code)),
-    )
-    .map((app) => ({
-      code: app.code,
-      name: catalogName(app, locale.value),
-      path:
-        app.code !== 'weight' && inEnterprise.value
-          ? '/t/' + workspace.value + '/' + app.code
-          : '/apps/' + app.code,
-    })),
+  visibleApps.value.map((app) => ({
+    code: app.code,
+    name: catalogName(app, locale.value),
+    path:
+      app.code !== 'weight' && inEnterprise.value
+        ? '/t/' + workspace.value + '/' + app.code
+        : '/apps/' + app.code,
+  })),
 )
-const currentApp = computed(() => s.apps.find((app) => app.code === route.meta.app))
+const currentApp = computed(() => visibleApps.value.find((app) => app.code === route.meta.app))
 // A different membership may grant an app which the currently selected one does not.
 const choosingWorkspace = computed(
   () =>

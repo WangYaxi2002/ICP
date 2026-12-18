@@ -91,9 +91,10 @@ public class TenantAccess {
         } finally {
             store.context(null, user.id());
         }
-        if (memberships.isEmpty()) grants.add(MemberApps.WEIGHT);
         if (store.exists(
                 "SELECT 1 FROM account WHERE id=? AND platform_admin AND enabled", user.id())) {
+            // An ordinary account awaiting invitation acceptance has no app grants yet.
+            if (memberships.isEmpty()) grants.add(MemberApps.WEIGHT);
             grants.add("games:room:play");
             grants.add("ledger:book:read");
         }

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api, send, ApiError } from './api'
-import type { AppItem } from './apps/catalog'
+import { launchPermission, type AppItem } from './apps/catalog'
 export interface Membership {
   tenantId: string
   tenantName: string
@@ -41,6 +41,13 @@ export const useSession = defineStore('session', () => {
   const activeTenantId = computed(() => me.value?.activeTenantId || '')
   const permissions = computed(() => access.value?.permissions || [])
   const can = (code: string) => permissions.value.includes(code)
+  const workspaceApps = computed(() =>
+    apps.value.filter((app) => {
+      if (!app.enabled || !can(launchPermission[app.code])) return false
+      // The personal journal has no tenant menu route.
+      return app.code === 'weight' || access.value?.menus.some((m) => m.enabled && m.route === app.code)
+    }),
+  )
   let generation = 0
   let appRequest = 0
   async function loadApps() {
@@ -91,6 +98,7 @@ export const useSession = defineStore('session', () => {
     me,
     access,
     apps,
+    workspaceApps,
     ready,
     activeTenantId,
     permissions,

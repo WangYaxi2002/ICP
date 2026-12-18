@@ -113,6 +113,8 @@ def main():
     bound = Client()
     created = bound.register(unique("bound"), password(), bound_token)
     assert not created["memberships"]
+    assert bound.call("GET", "/apps/catalog") == []
+    bound.denied("GET", "/weight", statuses=(403,))
     Client().denied("POST", "/auth/register", {
         "username": unique("extra"), "password": password(), "token": bound_token,
     }, (400, 403, 409, 410))

@@ -25,6 +25,11 @@ class EnterprisePlayers:
         role = owner.client.role(tid, "Player", ["games:room:play"] if game_access else [])
         return cls(tid, owner, role["id"])
 
+    def set_player_permissions(self, permissions):
+        self.owner.client.call("PUT", f"/tenants/{self.tenant}/roles/{self.role}", {
+            "name": "Player", "permissionCodes": permissions,
+        })
+
     def recruit(self, prefix="player"):
         token = self.owner.client.invite(self.tenant, self.role)
         user = registered(token, prefix)

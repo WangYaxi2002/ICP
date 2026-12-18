@@ -147,5 +147,5 @@ router.beforeEach(async (to: RouteLocationNormalized, from) => {
       )
         return '/t/' + tenant + '/overview'
     }
-  } else if (refreshCatalog) await s.loadApps()
+  } else if (refreshCatalog) await s.refreshWorkspace()
 })

@@ -28,7 +28,6 @@ class MemberApps {
                 THEN EXISTS(SELECT 1 FROM member_app_permission assigned
                             WHERE (assigned.tenant_id,assigned.account_id,assigned.permission_code)
                                   =(m.tenant_id,m.account_id,tp.permission_code))
-              WHEN tp.permission_code='weight:journal:use' THEN true
               ELSE EXISTS(SELECT 1 FROM member_role mr JOIN tenant_role r
                           ON (r.tenant_id,r.id)=(mr.tenant_id,mr.role_id)
                           LEFT JOIN role_permission rp ON (rp.tenant_id,rp.role_id)=(r.tenant_id,r.id)

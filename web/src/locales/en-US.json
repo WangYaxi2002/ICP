@@ -11,6 +11,69 @@
     "disabled": "Disabled",
     "noResults": "No matching results"
   },
+  "home": {
+    "navigation": "Main navigation",
+    "top": "Home",
+    "products": "Products",
+    "platform": "Platform",
+    "faq": "FAQ",
+    "login": "Sign in",
+    "workspace": "Open workspace",
+    "explore": "Explore products",
+    "headline": "One account",
+    "lead": "for ",
+    "highlight": "work and life",
+    "intro": "Manage team access, share a ledger, play games with colleagues or track your weight in a private journal.",
+    "details": "Learn more",
+    "open": "Open {app}",
+    "ledger": {
+      "summary": "Track team spending and project budgets in a shared ledger.",
+      "entries": "Record income, expenses and transfers across cash and bank accounts. Find entries by category or project.",
+      "budget": "Set a budget for each project and see how much is left after expenses.",
+      "reports": "Review daily or monthly trends, filter transactions and export them to CSV."
+    },
+    "weight": {
+      "summary": "Log your weight and track progress toward your goal.",
+      "record": "Log your weight in kilograms or jin. Add or edit entries for past dates.",
+      "goals": "Set a target weight and track your progress. Add your height to see your BMI.",
+      "history": "Choose a date range to view trends and export your records. Only you can see your weight data."
+    },
+    "games": {
+      "summary": "Invite teammates to a multiplayer game during a break.",
+      "rooms": "Create a room and share its link with other players in your enterprise.",
+      "play": "Play Mind Sync, First & Last, Gomoku or Draw & Guess. You can even write your own drawing prompts.",
+      "replay": "Review results in My match reports or replay a Gomoku match one move at a time."
+    },
+    "organizations": {
+      "title": "Multiple enterprises",
+      "description": "Join multiple enterprises with one account. Menus and permissions change with your workspace."
+    },
+    "members": {
+      "title": "Members and roles",
+      "description": "Invite members with a link and assign one or more roles to match their responsibilities."
+    },
+    "access": {
+      "title": "App access",
+      "description": "Enable apps for each enterprise and choose which ones individual members can use."
+    },
+    "audit": {
+      "title": "Audit logs",
+      "description": "Trace important changes to see who made them, what changed and when."
+    },
+    "account": {
+      "question": "How do I get an ICP account?",
+      "answer": "Ask your enterprise administrator for an invitation link. Use it to create an account or join with an existing one. If your administrator created an account for you, change your temporary password when you first sign in."
+    },
+    "availability": {
+      "question": "Why is an app missing after I sign in?",
+      "answer": "Available apps depend on platform settings and your permissions. Check that you are in the correct workspace, then ask your enterprise administrator to confirm your access."
+    },
+    "mobile": {
+      "question": "Can I use ICP on my phone?",
+      "answer": "Yes, you can use your mobile browser. Ling Ledger and Weight journal also have Android apps. Connect to the same server and sign in with the same account to share data with the web app."
+    },
+    "back": "Back to top"
+  },
   "nav": {
     "overview": "Overview",
     "account": "My account",

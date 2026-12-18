@@ -10,16 +10,27 @@ export const router = createRouter({
   history: createWebHistory(),
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
+    if (to.name === 'home' && to.hash) {
+      const section = document.getElementById(to.hash.slice(1))
+      if (section) {
+        const smooth = window.matchMedia('(prefers-reduced-motion: no-preference)').matches
+        return {
+          el: section,
+          top: parseFloat(getComputedStyle(section).scrollMarginTop),
+          behavior: smooth ? 'smooth' : 'auto',
+        }
+      }
+    }
     if (to.path !== from.path) return { top: 0 }
   },
   routes: [
+    { path: '/', name: 'home', component: () => import('./pages/HomePage.vue') },
     { path: '/login', component: AuthPage, name: 'login' },
     { path: '/invite/:token', component: AuthPage, name: 'invite' },
     {
       path: '/',
       component: ShellPage,
       children: [
-        { path: '', name: 'home', component: OverviewPage },
         { path: 'p/overview', name: 'platform-home', component: OverviewPage },
         {
           path: 'p/apps',
@@ -99,7 +110,7 @@ export function localNext(value: unknown) {
     !value.startsWith('//') &&
     !value.includes('\\')
     ? value
-    : '/'
+    : homePath()
 }
 // Only an authenticated view can expire. Never repeat a pending mutation on sign-in.
 window.addEventListener('icp:session-expired', () => {
@@ -107,23 +118,20 @@ window.addEventListener('icp:session-expired', () => {
   if (!s.ready || !s.me) return
   const from = router.currentRoute.value
   void s.setMe(null)
-  if (from.name === 'invite' || from.name === 'login') return
+  if (from.name === 'home' || from.name === 'invite' || from.name === 'login') return
   const next = from.path === '/account' ? from.path : from.fullPath
   void router.replace({ name: 'login', query: { expired: '1', next } })
 })
 router.beforeEach(async (to: RouteLocationNormalized, from) => {
+  if (to.name === 'home') return
   const s = useSession()
   const refreshCatalog = s.ready && to.meta.app && to.path !== from.path
   if (!s.ready) await s.reload()
   if (to.name === 'invite') return
-  if (!s.me)
-    return to.name === 'login'
-      ? true
-      : { name: 'login', query: to.path === '/' ? {} : { next: to.fullPath } }
+  if (!s.me) return to.name === 'login' ? true : { name: 'login', query: { next: to.fullPath } }
   if (s.me.mustChangePassword && to.name !== 'account')
     return { name: 'account', query: to.query.next ? { next: to.query.next } : {} }
   if (to.name === 'login') return localNext(to.query.next)
-  if (to.name === 'home') return homePath()
   if (String(to.name).startsWith('platform') && !s.me.platformAdmin) return homePath()
   const tenant = String(to.params.tenantId || '')
   if (tenant) {

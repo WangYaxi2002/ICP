@@ -1,4 +1,4 @@
-"""Test login recovery and cookie policies without creating accounts.
+"""Test the public home page, login recovery and cookie policies without creating accounts.
 
 Run the default UI and native checks on the isolated HTTP stack:
     python3 tests/login_regression.py
@@ -48,6 +48,70 @@ def native_login(url, username, secret):
     print(
         "PASS  Native login rejects missing CSRF, accepts credentials, and invalidates the signed-out session"
     )
+
+
+def public_home(browser, url, username, secret):
+    context = browser.new_context(locale="zh-CN", viewport={"width": 393, "height": 852})
+    try:
+        page = context.new_page()
+        page.set_default_timeout(10000)
+        api_requests = []
+
+        def record(request):
+            path = urlsplit(request.url).path
+            if path.startswith("/api/"):
+                api_requests.append(path)
+
+        page.on("request", record)
+        page.goto(url + "/")
+        products = page.locator("#products")
+        login = page.get_by_test_id("home-login")
+        expect(login).to_have_attribute("href", "/login")
+        page.get_by_role("navigation").locator('a[href="/#products"]').click()
+        expect(products.locator("h2")).to_be_in_viewport()
+        expect(page.locator('nav [aria-current="location"]')).to_have_attribute("href", "/#products")
+        for locale in ("zh-CN", "en-US"):
+            page.get_by_test_id("locale").select_option(locale)
+            labels = messages(locale)["nav"]
+            for code in ("ledger", "games", "weight"):
+                expect(products).to_contain_text(labels[code])
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        dialog = page.get_by_role("dialog")
+        for code in ("ledger", "games", "weight"):
+            products.get_by_test_id("product-" + code).click()
+            entry = dialog.locator(f'a[href="/apps/{code}"]')
+            expect(entry).to_be_visible()
+            if code == "weight":
+                assert not api_requests, api_requests
+                entry.click()
+            else:
+                page.keyboard.press("Escape")
+                expect(dialog).to_be_hidden()
+        page.wait_for_url("**/login?**")
+        assert parse_qs(urlsplit(page.url).query) == {"next": ["/apps/weight"]}
+        credentials(page, username, secret)
+        page.get_by_test_id("auth-submit").click()
+        page.wait_for_url("**/apps/weight")
+        expect(page.locator(".app-shell")).to_be_visible()
+
+        page.set_viewport_size({"width": 1440, "height": 960})
+        page.goto(url + "/")
+        expect(page.get_by_test_id("locale")).to_have_value("en-US")
+        login.click()
+        page.wait_for_url("**/p/overview")
+        page.get_by_role(
+            "button", name=messages("en-US")["shell"]["logout"], exact=True
+        ).click()
+        page.wait_for_url("**/login")
+        page.goto(url + "/p/apps")
+        page.wait_for_url("**/login?**")
+        assert parse_qs(urlsplit(page.url).query) == {"next": ["/p/apps"]}
+        page.locator("a.public-brand").click()
+        expect(page).to_have_url(url + "/")
+        expect(products).to_be_visible()
+    finally:
+        context.close()
+    print("PASS  Public bilingual home, app sign-in, dashboard access and guest redirects")
 
 
 def login_ui(browser, url, username, secret):
@@ -348,6 +412,7 @@ def main():
         try:
             if not args.cookies_only:
                 native_login(url, username, secret)
+                public_home(browser, url, username, secret)
                 login_ui(browser, url, username, secret)
                 expired_workspace(browser, url, username, secret)
             if args.local_url:

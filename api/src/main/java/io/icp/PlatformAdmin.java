@@ -94,7 +94,10 @@ class PlatformAdmin {
         store.context(id, user.id());
         var grants =
                 req.permissionCodes() == null
-                        ? store.db.queryForList("select code from permission", String.class)
+                        ? store.db.queryForList(
+                                "select code from permission where code<>?",
+                                String.class,
+                                DownloadController.PERMISSION)
                         : CatalogStore.unique(req.permissionCodes());
         grant(id, grants);
         UUID adminRole =

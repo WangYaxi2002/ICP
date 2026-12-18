@@ -156,7 +156,7 @@ async function loadOptions() {
         ? options.filter((item) => props.permissions.includes(item.code || ''))
         : options
     if (props.action === 'create' && props.section === 'tenants')
-      form.permissionCodes = optionCodes()
+      form.permissionCodes = optionCodes().filter((code) => code !== 'icp:file:download')
   } catch (e) {
     optionsError.value = e
   } finally {

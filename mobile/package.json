@@ -10,6 +10,7 @@
     "dev:ledger": "node scripts/uni.mjs ledger dev",
     "dev:weight": "node scripts/uni.mjs weight dev",
     "android": "npm run build && node scripts/package.mjs",
+    "android:release": "bash scripts/release.sh",
     "android:ledger": "npm run build:ledger && node scripts/package.mjs ledger",
     "android:weight": "npm run build:weight && node scripts/package.mjs weight"
   },

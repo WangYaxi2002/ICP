@@ -11,7 +11,7 @@ All paths below start at `/api/v1`. Requests and responses use JSON. GET collect
 | PUT /platform/apps/{code} | {nameZh,nameEn,enabled,sortOrder} | Updated app with its games |
 | PUT /platform/apps/games/games/{kind} | {nameZh,nameEn,enabled,sortOrder} | Updated game |
 | GET /platform/tenants | | Tenant[] |
-| POST /platform/tenants | {code,name,permissionCodes?: string[]} (default all current permissions) | {tenant:Tenant,inviteToken:string} for the first administrator |
+| POST /platform/tenants | {code,name,permissionCodes?: string[]} (defaults to all current permissions except `icp:file:download`) | {tenant:Tenant,inviteToken:string} for the first administrator |
 | PUT /platform/tenants/{id} | {name,enabled,permissionCodes:string[]} | Tenant |
 | POST /platform/tenants/{id}/admin-invitations | | {inviteToken:string} (replacement or additional administrator invitation) |
 | GET /platform/accounts | | Account[] |
@@ -31,7 +31,7 @@ Account = {id,username,displayName,enabled,platformAdmin,createdAt}.
 Permission = {code,nameZh,nameEn,description}.
 Menu = {id,parentId,nameZh,nameEn,route,permissionCode,sortOrder,enabled}.
 Audit = {id,actorId,actorName,action,subject,createdAt}. Names and labels are rendered as text.
-A menu route is either null (group) or one of `members`, `roles`, `invites`, `audit`, `games`, or `ledger` (implemented tenant views). Tenant and platform administrator identities are distinct permissions.
+A menu route is either null (group) or one of `members`, `roles`, `invites`, `audit`, `downloads`, `games`, or `ledger` (implemented tenant views). Tenant and platform administrator identities are distinct permissions.
 
 ## Tenant
 
@@ -53,14 +53,17 @@ Prefix each path below with `/tenants/{tenantId}`. A role assignment belongs to 
 | POST /invitations | {roleIds:UUID[]} | {inviteToken:string} |
 | DELETE /invitations/{id} | | 204 |
 | GET /audit | | Audit[] from the tenant, newest first (up to 200) |
+| GET /downloads | | Available Android packages as `{code,nameZh,nameEn,fileName,sizeBytes}[]` |
+| GET /downloads/{code} | `ledger` or `weight` | APK attachment with private, no-store caching |
 
 Member = {accountId,username,displayName,enabled,roleIds:UUID[],roles:[{id,name,isAdmin}],appsExplicit,appPermissionCodes:string[],createdAt}.
 MemberSnapshot contains `enabled`, `roleIds`, `appsExplicit` and `appPermissionCodes` from the member list when the editor opened. Sending this optional snapshot protects the fields being edited against concurrent changes. A conflict returns 409 `MEMBER_CHANGED`. Reload the member before making a new edit.
 Role = {id,name,description,isAdmin,permissionCodes:string[]}.
 Invitation = {id,createdBy,createdAt,expiresAt,usedAt,revokedAt,roleIds:UUID[],status} where status is PENDING, USED, REVOKED, or EXPIRED.
-Built-in permissions are `icp:member:read`, `icp:member:manage`, `icp:member:invite`, `icp:role:read`, `icp:role:manage`, `icp:audit:read`.
+Built-in permissions are `icp:member:read`, `icp:member:manage`, `icp:member:invite`, `icp:role:read`, `icp:role:manage`, `icp:audit:read`, `icp:file:download`.
 System role labels should be localized using isAdmin; custom role names are shown verbatim.
 
+Both download requests require `icp:file:download` in the current enterprise. Each file also requires its enabled app and either `ledger:book:read` for ledger or `weight:journal:use` for weight. The server checks the session and grants for each request. Anonymous requests return 401, denied access returns 403, and unknown or unavailable files return 404. Download URLs contain no access tokens.
 
 Only the built-in tenant administrator may create an account directly or set `appPermissionCodes`. Account names are globally unique and case-insensitive. A duplicate returns 409 `USERNAME_TAKEN`. Existing accounts join other tenants through an invitation. A newly created account must change its temporary password on first login.
 

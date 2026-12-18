@@ -46,6 +46,9 @@ services:
       ICP_ADMIN_USERNAME: ${ICP_ADMIN_USERNAME:-admin}
       ICP_ADMIN_PASSWORD: ${ICP_ADMIN_PASSWORD:?Configure .env first}
       ICP_COOKIE_SECURE: ${ICP_COOKIE_SECURE:-false}
+      ICP_DOWNLOADS_DIRECTORY: /app/downloads
+    volumes:
+      - ./private/apks:/app/downloads:ro
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}

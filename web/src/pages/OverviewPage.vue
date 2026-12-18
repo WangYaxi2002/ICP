@@ -10,6 +10,7 @@ import {
   CalendarDays,
   ChevronDown,
   ChevronRight,
+  Download,
   FolderTree,
   Gamepad2,
   KeyRound,
@@ -60,6 +61,7 @@ const managementIcons = {
   roles: KeyRound,
   invites: MailPlus,
   audit: ScrollText,
+  downloads: Download,
 }
 const platformShortcuts = [
   { key: 'accounts', icon: UsersRound },
@@ -84,6 +86,7 @@ const management = computed(() => {
   return (access.value?.menus || []).flatMap((menu) => {
     const key = menu.route === 'invitations' ? 'invites' : menu.route
     if (!menu.enabled || !key || !Object.hasOwn(managementIcons, key) || seen.has(key)) return []
+    if (key === 'downloads' && !session.canDownload) return []
     seen.add(key)
     return [
       {

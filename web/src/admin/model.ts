@@ -73,7 +73,7 @@ export function endpoint(section: Section, tenantId?: string): string {
     : '/platform/' + resource
 }
 
-export const supportedRoutes = ['members', 'roles', 'invites', 'audit', 'games', 'ledger']
+export const supportedRoutes = ['members', 'roles', 'invites', 'audit', 'downloads', 'games', 'ledger']
 export const builtinCodes = [
   'icp:member:read',
   'icp:member:manage',
@@ -81,6 +81,7 @@ export const builtinCodes = [
   'icp:role:read',
   'icp:role:manage',
   'icp:audit:read',
+  'icp:file:download',
   'games:room:play',
   'ledger:book:read',
   'ledger:book:write',

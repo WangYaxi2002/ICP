@@ -88,9 +88,17 @@
     "roles": "Roles",
     "invites": "Invitations",
     "audit": "Audit log",
+    "downloads": "File downloads",
     "games": "Game lounge",
     "weight": "Weight journal",
     "ledger": "Ling Ledger"
+  },
+  "downloads": {
+    "requirements": "Requires Android 8.0 or later. After installation, enter your ICP server address and sign in with your existing account.",
+    "empty": "No installation packages are available for this enterprise.",
+    "action": "Download APK",
+    "label": "Download {app} APK",
+    "missing": "This package is no longer available. Refresh the list."
   },
   "shell": {
     "workspace": "Workspace",

@@ -84,6 +84,20 @@ python3 tests/ledger_browser.py
 
 ## 安卓移动端
 
+### 文件下载
+
+先按[正式签名与私有发布](../mobile/README.md#正式签名与私有发布)生成两个 APK，并在启用两款应用的隔离验收项目上运行。验收将下载内容与本地 `mobile/dist/` 中的安装包逐字节比较。
+
+```sh
+export ICP_TEST_URL=http://127.0.0.1:3190
+python3 tests/downloads_acceptance.py
+python3 tests/downloads_browser.py
+```
+
+接口测试核对匿名访问、静态路径、仅有应用权限、跨企业请求、直接下载及撤权。浏览器测试核对登录跳转、中英文菜单、手机宽度下的真实下载和已打开页面撤权。
+
+### 安装包业务验收
+
 按[移动端构建说明](../mobile/README.md)生成两个 APK 后，使用独立 Compose 验收环境。以下命令假设已启动本页开头的 HTTP 验收项目，切勿对生产环境运行。测试使用 Python 3.10+、Playwright、Chromium 和 JDK 17+。先在仓库根目录执行。
 
 ```sh

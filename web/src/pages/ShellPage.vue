@@ -16,6 +16,7 @@ import {
   FolderTree,
   ShieldCheck,
   ScrollText,
+  Download,
   ContactRound,
   KeyRound,
   MailPlus,
@@ -93,6 +94,7 @@ const icons: Record<string, Component> = {
   roles: KeyRound,
   invites: MailPlus,
   audit: ScrollText,
+  downloads: Download,
   account: UserRound,
 }
 type Entry = { id: string; name: string; path: string; group: boolean; depth: number }
@@ -120,7 +122,11 @@ const navigation = computed<Entry[]>(() => {
       seen.add(m.id)
       const key = m.route === 'invitations' ? 'invites' : m.route
       const name = locale.value === 'en-US' ? m.nameEn : m.nameZh
-      if (!key || ['members', 'roles', 'invites', 'audit'].includes(key))
+      if (
+        !key ||
+        ['members', 'roles', 'invites', 'audit'].includes(key) ||
+        (key === 'downloads' && s.canDownload)
+      )
         items.push({ id: key || m.id, name, path: key ? base + key : '', group: !key, depth })
       visit(m.id, depth + 1)
     }

@@ -94,6 +94,11 @@ export const useSession = defineStore('session', () => {
     await send('/auth/logout', 'POST')
     await setMe(null)
   }
+  const canDownload = computed(
+    () =>
+      can('icp:file:download') &&
+      !!access.value?.menus.some((menu) => menu.enabled && menu.route === 'downloads'),
+  )
   return {
     me,
     access,
@@ -103,6 +108,7 @@ export const useSession = defineStore('session', () => {
     activeTenantId,
     permissions,
     can,
+    canDownload,
     setMe,
     reload,
     loadApps,

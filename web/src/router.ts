@@ -46,6 +46,12 @@ export const router = createRouter({
         },
         { path: 't/:tenantId/overview', name: 'tenant-home', component: OverviewPage },
         {
+          path: 't/:tenantId/downloads',
+          name: 'downloads',
+          component: () => import('./pages/DownloadsPage.vue'),
+          props: true,
+        },
+        {
           path: 't/:tenantId/:section(members|roles|invites|audit)',
           name: 'tenant-admin',
           component: admin,
@@ -126,7 +132,7 @@ window.addEventListener('icp:session-expired', () => {
 router.beforeEach(async (to: RouteLocationNormalized, from) => {
   if (to.name === 'home') return
   const s = useSession()
-  const refreshCatalog = s.ready && to.meta.app && to.path !== from.path
+  const refreshCatalog = s.ready && (to.meta.app || to.name === 'downloads') && to.path !== from.path
   if (!s.ready) await s.reload()
   if (to.name === 'invite') return
   if (!s.me) return to.name === 'login' ? true : { name: 'login', query: { next: to.fullPath } }
@@ -139,6 +145,7 @@ router.beforeEach(async (to: RouteLocationNormalized, from) => {
     if (!s.me.memberships.some((m) => m.tenantId === tenant)) return homePath()
     if (tenant !== s.activeTenantId) await s.switchTenant(tenant)
     else if (refreshCatalog) await s.refreshWorkspace()
+    if (to.name === 'downloads' && !s.canDownload) return '/t/' + tenant + '/overview'
     // The shell explains an unavailable app at its original URL without mounting it.
     if (to.meta.app && !s.apps.some((app) => app.code === to.meta.app)) return true
     if (to.name === 'tenant-admin' || to.meta.app) {

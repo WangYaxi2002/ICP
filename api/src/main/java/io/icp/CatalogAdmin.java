@@ -22,11 +22,13 @@ class CatalogAdmin {
                     "icp:role:read",
                     "icp:role:manage",
                     "icp:audit:read",
+                    DownloadController.PERMISSION,
                     "games:room:play",
                     "weight:journal:use",
                     "ledger:book:read",
                     "ledger:book:write");
-    private static final Set<String> ROUTES = Set.of("members", "roles", "invites", "audit", "games", "ledger");
+    private static final Set<String> ROUTES =
+            Set.of("members", "roles", "invites", "audit", "downloads", "games", "ledger");
     private final CatalogStore store;
     private final PlatformGate gate;
 
